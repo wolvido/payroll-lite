@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+export const schedules = ["monthly", "twiceMonthly"] as const;
+export const cutoffs = ["first", "second", "monthly"] as const;
+export const employeeInput = z.object({
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1, "Enter an employee name.").max(120),
+  salary: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, "Enter a monthly salary with up to two decimal places."),
+  schedule: z.enum(schedules),
+});
+export const periodInput = z.object({
+  month: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
+  cutoff: z.enum(cutoffs),
+});
+export type EmployeeInput = z.input<typeof employeeInput>;
+export type Schedule = typeof schedules[number];
+export type Period = z.infer<typeof periodInput>;
+export type Employee = { id: string; name: string; salaryCents: number; schedule: Schedule };
+export type PayLine = Employee & { amountCents: number };
+export type Preview = { period: Period; payday: string; lines: PayLine[]; totalCents: number; revision: string };
+export type Run = Preview & { approvedAt: string };
+export type Theme = "light" | "dark";
+export type UpdateStatus =
+  | { status: "checking" | "current" | "unpublished" }
+  | { status: "available" | "ready" | "restarting"; version: string }
+  | { status: "downloading"; version: string; percent: number }
+  | { status: "error"; message: string };
+export interface PayrollApi {
+  employees(): Promise<Employee[]>;
+  saveEmployee(employee: EmployeeInput): Promise<Employee[]>;
+  preview(period: Period): Promise<Preview>;
+  approve(period: Period, revision: string): Promise<Run>;
+  history(): Promise<Run[]>;
+  version(): Promise<string>;
+  theme(theme: Theme): Promise<void>;
+  checkUpdate(): Promise<UpdateStatus>;
+  updateStatus(): Promise<UpdateStatus | null>;
+  onUpdate(listener: (status: UpdateStatus) => void): () => void;
+  downloadUpdate(): Promise<void>;
+  restartUpdate(): Promise<void>;
+  setEditorOpen(open: boolean): Promise<void>;
+}
