@@ -1,11 +1,11 @@
 const assert = require("node:assert/strict");
-const { mkdtemp, rm } = require("node:fs/promises");
+const { mkdtemp, readFile, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { _electron } = require("playwright");
 
-test("Employee setup, payroll review and approval, history, themes, and update checks", { timeout: 55_000 }, async () => {
+test("Employee setup, payroll attendance, approved payslip PDFs, themes, and update checks", { timeout: 55_000 }, async () => {
   const profile = await mkdtemp(join(tmpdir(), "payroll-lite-test-"));
   const packaged = process.env.PAYROLL_LITE_TEST_EXE;
   const launch = () => _electron.launch({
@@ -28,15 +28,53 @@ test("Employee setup, payroll review and approval, history, themes, and update c
     await employee("Mara Santos", "20001.01", "twiceMonthly");
     await page.getByRole("button", { name: "Add employee" }).click();
     await employee("Rico Reyes", "30000", "monthly");
+    await page.getByRole("button", { name: "Add employee" }).click();
+    await employee("Tess Cruz", "18000", "twiceMonthly");
     await page.getByRole("button", { name: "Switch to dark mode" }).click();
     await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
     await page.getByRole("button", { name: "Payroll", exact: true }).click();
     await page.getByLabel("Month", { exact: true }).fill("2028-02");
     await page.getByLabel("Pay schedule").selectOption("first");
+    await page.getByRole("button", { name: "Continue to attendance" }).click();
+    await page.getByRole("heading", { name: "Attendance", exact: true }).waitFor();
+    const employees = page.getByRole("complementary", { name: "Employees" });
+    const mara = employees.getByRole("button", { name: /Mara Santos/ });
+    const tess = employees.getByRole("button", { name: /Tess Cruz/ });
+    const rail = await employees.boundingBox();
+    const details = await page.getByRole("region", { name: "Mara Santos" }).boundingBox();
+    assert.ok(rail.x + rail.width <= details.x);
+    assert.equal(await mara.getAttribute("aria-pressed"), "true");
+    assert.match(await mara.innerText(), /To review/);
+    assert.equal(await page.getByLabel("Overtime multiplier").inputValue(), "1.25");
+    await page.getByRole("button", { name: "Mark done", exact: true }).click();
+    assert.match(await mara.innerText(), /Done/);
+    await tess.click();
+    assert.equal(await tess.getAttribute("aria-pressed"), "true");
+    assert.match(await tess.innerText(), /To review/);
+    await page.getByRole("button", { name: "Mark done", exact: true }).click();
+    await mara.click();
+    const firstDay = page.getByRole("row").filter({ has: page.locator('time[datetime="2028-02-01"]') });
+    const secondDay = page.getByRole("row").filter({ has: page.locator('time[datetime="2028-02-02"]') });
+    await firstDay.getByLabel(/attendance$/).selectOption("half");
+    await secondDay.getByLabel(/regular hours$/).fill("2.5");
+    await firstDay.getByLabel(/overtime hours$/).fill("2");
+    assert.match(await mara.innerText(), /To review/);
+    assert.match(await tess.innerText(), /Done/);
+    await page.getByRole("button", { name: "Mark done", exact: true }).click();
+    await page.getByRole("button", { name: "Review payroll" }).click();
+    await page.getByRole("heading", { name: "Review payroll" }).waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    assert.match(await mara.innerText(), /Done/);
+    assert.match(await tess.innerText(), /Done/);
+    assert.equal(await firstDay.getByLabel(/overtime hours$/).inputValue(), "2");
     await page.getByRole("button", { name: "Review payroll" }).click();
     await page.getByRole("row").filter({ hasText: "Mara Santos" }).waitFor();
     assert.equal(await page.getByRole("row").filter({ hasText: "Rico Reyes" }).count(), 0);
-    assert.match(await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText(), /10,000\.50/);
+    const regular = Math.round(1000050 * 78.5 / 88);
+    const overtime = Math.round(1000050 * 2 * 1.25 / 88);
+    const total = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      .format((regular + overtime) / 100);
+    assert.ok((await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText()).includes(total));
     await page.getByRole("button", { name: "Approve payroll" }).click();
     await page.getByRole("dialog", { name: "Approve payroll?" }).getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByRole("heading", { name: "Payroll approved" }).waitFor();
@@ -54,7 +92,7 @@ test("Employee setup, payroll review and approval, history, themes, and update c
       return { second, month, staleRejected };
     });
     assert.equal(values.second.payday, "2028-02-29");
-    assert.deepEqual(values.second.lines.map((person) => person.amountCents), [1000051]);
+    assert.deepEqual(values.second.lines.map((person) => person.amountCents), [1000051, 900000]);
     assert.deepEqual(values.month.lines.map((person) => person.name), ["Rico Reyes"]);
     assert.equal(values.staleRejected, true);
     await assert.rejects(page.evaluate(() => window.payroll.preview({ month: "2028-02", cutoff: "first" })), /already approved/);
@@ -65,12 +103,25 @@ test("Employee setup, payroll review and approval, history, themes, and update c
     await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
     await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "View", exact: true }).click();
-    assert.match(await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText(), /10,000\.50/);
+    assert.ok((await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText()).includes(total));
+    await page.getByRole("button", { name: "Payslip for Mara Santos" }).click();
+    const slip = page.getByRole("dialog", { name: "Payslip preview" });
+    await slip.getByText("Mara Santos", { exact: true }).waitFor();
+    await slip.getByText("78.5", { exact: true }).waitFor();
+    const pdf = process.env.PAYROLL_LITE_TEST_PDF || join(profile, "payslip.pdf");
+    await app.evaluate(({ dialog }, filename) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename });
+    }, pdf);
+    await slip.getByRole("button", { name: "Save PDF" }).click();
+    await slip.getByText("Payslip saved.").waitFor();
+    assert.match((await readFile(pdf)).toString("latin1", 0, 10), /^%PDF-/);
+    await slip.getByRole("button", { name: "Close" }).click();
 
-    await app.evaluate(() => {
+    await app.evaluate(({ app }) => {
+      const tag = "v" + app.getVersion();
       globalThis.fetch = async (url) => {
         if (url !== "https://api.github.com/repos/wolvido/payroll-lite/releases/latest") throw new Error("Unexpected update URL");
-        return Response.json({ tag_name: "v0.1.0", draft: false, prerelease: false });
+        return Response.json({ tag_name: tag, draft: false, prerelease: false });
       };
     });
     await page.getByRole("button", { name: "Check for updates" }).click();

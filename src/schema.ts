@@ -17,7 +17,29 @@ export type Schedule = typeof schedules[number];
 export type Period = z.infer<typeof periodInput>;
 export type Employee = { id: string; name: string; salaryCents: number; schedule: Schedule };
 export type PayLine = Employee & { amountCents: number };
-export type Preview = { period: Period; payday: string; lines: PayLine[]; totalCents: number; revision: string };
+export const attendanceInput = z.object({
+  workweek: z.union([z.literal(5), z.literal(6), z.literal(7)]),
+  dailyHours: z.number().int().min(100).max(2400),
+  overtimeRate: z.number().int().min(100).max(1000),
+  entries: z.array(z.object({
+    employeeId: z.uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    regularHours: z.number().int().min(0).max(2400),
+    overtimeHours: z.number().int().min(0).max(2400),
+  })).max(31000),
+});
+// Hours and multipliers are stored in hundredths.
+export type Attendance = z.infer<typeof attendanceInput>;
+export const defaultAttendance: Attendance = { workweek: 5, dailyHours: 800, overtimeRate: 125, entries: [] };
+export type AttendanceEntry = Attendance["entries"][number];
+export type AttendancePay = {
+  scheduledHours: number; regularHours: number; overtimeHours: number;
+  regularCents: number; overtimeCents: number;
+};
+export type PayrollLine = PayLine & { attendance?: AttendancePay };
+export type Preview = {
+  period: Period; payday: string; lines: PayrollLine[]; totalCents: number; revision: string;
+  attendance?: Attendance;
+};
 export type Run = Preview & { approvedAt: string };
 export type Theme = "light" | "dark";
 export type UpdateStatus =
@@ -28,8 +50,8 @@ export type UpdateStatus =
 export interface PayrollApi {
   employees(): Promise<Employee[]>;
   saveEmployee(employee: EmployeeInput): Promise<Employee[]>;
-  preview(period: Period): Promise<Preview>;
-  approve(period: Period, revision: string): Promise<Run>;
+  preview(period: Period, attendance?: Attendance): Promise<Preview>;
+  approve(period: Period, revision: string, attendance?: Attendance): Promise<Run>;
   history(): Promise<Run[]>;
   version(): Promise<string>;
   theme(theme: Theme): Promise<void>;
@@ -39,4 +61,5 @@ export interface PayrollApi {
   downloadUpdate(): Promise<void>;
   restartUpdate(): Promise<void>;
   setEditorOpen(open: boolean): Promise<void>;
+  savePayslipPdf(): Promise<boolean>;
 }

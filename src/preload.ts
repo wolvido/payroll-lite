@@ -4,8 +4,8 @@ import type { PayrollApi, UpdateStatus } from "./schema";
 const api: PayrollApi = {
   employees: () => ipcRenderer.invoke("employees"),
   saveEmployee: (employee) => ipcRenderer.invoke("saveEmployee", employee),
-  preview: (period) => ipcRenderer.invoke("preview", period),
-  approve: (period, revision) => ipcRenderer.invoke("approve", period, revision),
+  preview: (period, attendance) => ipcRenderer.invoke("preview", period, attendance),
+  approve: (period, revision, attendance) => ipcRenderer.invoke("approve", period, revision, attendance),
   history: () => ipcRenderer.invoke("history"),
   version: () => ipcRenderer.invoke("version"),
   theme: (theme) => ipcRenderer.invoke("theme", theme),
@@ -19,5 +19,6 @@ const api: PayrollApi = {
   downloadUpdate: () => ipcRenderer.invoke("downloadUpdate"),
   restartUpdate: () => ipcRenderer.invoke("restartUpdate"),
   setEditorOpen: (open) => ipcRenderer.invoke("setEditorOpen", open),
+  savePayslipPdf: () => ipcRenderer.invoke("savePayslipPdf"),
 };
 contextBridge.exposeInMainWorld("payroll", api);

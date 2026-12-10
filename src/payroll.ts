@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { employeeInput, periodInput, type Employee, type PayLine, type Run } from "./schema";
+import { attendanceInput, defaultAttendance, employeeInput, periodInput,
+  type Employee, type PayLine, type PayrollLine, type Run } from "./schema";
+import { calculateAttendancePay, periodDates } from "./attendance";
 
 export function createPayroll(db: DatabaseSync) {
   db.exec(`
@@ -33,8 +35,9 @@ export function createPayroll(db: DatabaseSync) {
     return employees();
   }
 
-  function preview(input: unknown) {
+  function preview(input: unknown, attendanceDraft: unknown = defaultAttendance) {
     const period = periodInput.parse(input);
+    const attendance = attendanceInput.parse(attendanceDraft);
     const { month, cutoff } = period;
     const approved = db.prepare("SELECT cutoff, snapshot FROM pay_runs WHERE month = ?").all(month);
     if (approved.some((run) => run.cutoff === cutoff)) throw new Error("Payroll for this period is already approved. Open History to view it.");
@@ -42,7 +45,7 @@ export function createPayroll(db: DatabaseSync) {
     for (const { snapshot } of approved) {
       for (const line of (JSON.parse(String(snapshot)) as Run).lines) previous.set(line.id, line);
     }
-    const lines = employees().flatMap((employee): PayLine[] => {
+    const eligible = employees().flatMap((employee): PayLine[] => {
       const paid = previous.get(employee.id);
       const { schedule, salaryCents } = paid ?? employee;
       if (cutoff === "monthly" ? schedule !== "monthly" || Boolean(paid) : schedule !== "twiceMonthly") return [];
@@ -54,15 +57,41 @@ export function createPayroll(db: DatabaseSync) {
     const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
     const day = cutoff === "first" ? 15 : cutoff === "second" ? Math.min(lastDay, 30) : lastDay;
     const payday = month + "-" + String(day).padStart(2, "0");
+    const dates = periodDates(period);
+    const days = new Map(dates.map(({ date, weekday }) => [date, weekday <= attendance.workweek]));
+    const eligibleIds = new Set(eligible.map(({ id }) => id));
+    const entriesByEmployee = new Map<string, Map<string, typeof attendance.entries[number]>>();
+    for (const entry of attendance.entries) {
+      const scheduled = days.get(entry.date);
+      if (scheduled === undefined || !eligibleIds.has(entry.employeeId)) {
+        throw new Error("An attendance entry no longer matches an employee or date in this run. Go back and review attendance.");
+      }
+      if (entry.regularHours > (scheduled ? attendance.dailyHours : 0) || entry.regularHours + entry.overtimeHours > 2400) {
+        throw new Error("Regular hours must fit the schedule, and combined hours cannot exceed 24 per day.");
+      }
+      const entries = entriesByEmployee.get(entry.employeeId) ?? new Map();
+      if (entries.has(entry.date)) throw new Error("An employee has duplicate attendance for the same date.");
+      entries.set(entry.date, entry);
+      entriesByEmployee.set(entry.employeeId, entries);
+    }
+    const scheduledHours = dates.filter(({ weekday }) => weekday <= attendance.workweek).length * attendance.dailyHours;
+    const lines: PayrollLine[] = eligible.map((line) => {
+      const entries = [...(entriesByEmployee.get(line.id)?.values() ?? [])];
+      const regularHours = entries.reduce((hours, entry) =>
+        hours + entry.regularHours - (days.get(entry.date) ? attendance.dailyHours : 0), scheduledHours);
+      const overtimeHours = entries.reduce((hours, entry) => hours + entry.overtimeHours, 0);
+      const pay = calculateAttendancePay(line.amountCents, scheduledHours, regularHours, overtimeHours, attendance.overtimeRate);
+      return { ...line, amountCents: pay.regularCents + pay.overtimeCents, attendance: pay };
+    });
     const totalCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
-    const revision = createHash("sha256").update(JSON.stringify({ period, lines })).digest("hex");
-    return { period, payday, lines, totalCents, revision };
+    const revision = createHash("sha256").update(JSON.stringify({ period, lines, attendance })).digest("hex");
+    return { period, payday, lines, totalCents, revision, attendance };
   }
 
-  function approve(input: unknown, revision: unknown): Run {
+  function approve(input: unknown, revision: unknown, attendance?: unknown): Run {
     db.exec("BEGIN IMMEDIATE");
     try {
-      const run = preview(input);
+      const run = preview(input, attendance);
       if (!run.lines.length) throw new Error("There are no employees on this pay schedule.");
       if (run.revision !== revision) throw new Error("Employee pay details changed. Review payroll again.");
       const snapshot: Run = { ...run, approvedAt: new Date().toISOString() };

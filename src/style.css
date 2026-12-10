@@ -82,6 +82,57 @@ tfoot { font-weight: 700; }
 .status { padding: 7px 22px; background: var(--soft); border-bottom: 1px solid var(--line); }
 .update-progress { display: block; width: 100%; height: 8px; margin-top: 7px; accent-color: var(--violet); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.attendance-fields { grid-template-columns: repeat(3, minmax(0, 195px)); }
+.attendance-overtime-note { grid-column: 1 / -1; margin-top: -8px; font-size: 12px; }
+.attendance-workspace { display: grid; grid-template-columns: clamp(155px, 25%, 228px) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.attendance-employees { background: var(--soft); border-right: 1px solid var(--line); }
+.attendance-employees h3, .attendance-employee-heading h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+.attendance-employees h3 { padding: 14px 16px; }
+.attendance-employees ul { max-height: min(42vh, 420px); overflow: auto; list-style: none; margin: 0; padding: 0; }
+.attendance-employees button {
+  display: grid; gap: 2px; width: 100%; background: transparent; text-align: left;
+  overflow-wrap: anywhere; padding: 8px 12px; border-width: 1px 0 0 3px; border-left-color: transparent;
+}
+.attendance-employees button[aria-pressed="true"] { border-left-color: var(--violet); background: var(--panel); }
+.attendance-employees button:focus-visible { outline-offset: -3px; }
+.attendance-done { color: light-dark(#22624f, #8ad7bd); }
+.attendance-employee-heading { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 16px; }
+.attendance-table { max-height: min(42vh, 420px); overflow: auto; }
+.attendance-table thead { position: sticky; top: 0; z-index: 1; }
+.attendance-table input { max-width: 110px; }
+.attendance-table select { max-width: 170px; }
+.payslip-dialog { width: min(730px, 100% - 40px); max-height: calc(100% - 44px); background: var(--soft); }
+.payslip-paper {
+  margin-top: 13px; padding: 27px 30px 32px; color: #2d2237; background: #fff;
+  border: 1px solid #e5e2ea; color-scheme: light; aspect-ratio: 210 / 148;
+}
+.slip-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #e5e2ea; }
+.slip-header div { display: flex; gap: 10px; align-items: center; }
+.slip-header h2 { color: #664398; font-size: 23px; }
+.slip-metadata, .slip-attendance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 18px 0; }
+.slip-metadata dt, .slip-attendance dt { color: #67586f; font-size: 12px; }
+.slip-metadata dd, .slip-attendance dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.slip-metadata .slip-name { font-size: 17px; font-weight: 650; }
+.slip-attendance { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px; background: #f3eff8; border: 1px solid #e5e2ea; }
+.slip-attendance dd { font-size: 16px; font-weight: 650; }
+.slip-earnings thead { background: #fff; border-bottom: 1px solid #e5e2ea; }
+.slip-earnings thead th { color: #67586f; }
+.slip-earnings tr { border-color: #e5e2ea; }
+.slip-earnings tfoot { border-top: 1px solid #664398; background: #f3eff8; font-size: 17px; }
+.slip-feedback { margin-top: 6px; }
+@page { size: A5 landscape; margin: 8mm; background: #fff; }
+@media print {
+  :root, :root[data-theme="dark"], body, .app {
+    color-scheme: only light; height: auto; width: auto; background: #fff; color: #2d2237;
+  }
+  .app > :not(.payslip-dialog), .payslip-dialog > h2, .payslip-dialog .workspace-actions,
+  .payslip-dialog .slip-feedback, .payslip-dialog::backdrop { display: none !important; }
+  .payslip-dialog { position: static; margin: 0; padding: 0; border: 0; width: 100%; max-width: none; max-height: none; overflow: visible; background: white; }
+  .payslip-paper { margin: 0; padding: 0; border: 0; aspect-ratio: auto; print-color-adjust: exact; }
+  .slip-header { padding-bottom: 12px; }
+  .slip-metadata, .slip-attendance { margin-block: 13px; }
+  .slip-earnings th, .slip-earnings td { padding-block: 8px; }
+}
 @media (max-width: 850px) {
   .app-header { gap: 6px; padding-inline-start: 10px; }
   .main-nav button { padding-inline: 7px; }

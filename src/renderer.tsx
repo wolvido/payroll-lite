@@ -2,7 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { AppDialog } from "./app-dialog";
 import { UpdateNotice } from "./update-notice";
-import type { Employee, EmployeeInput, PayrollApi, PayLine, Period, Preview, Run, Theme, UpdateStatus } from "./schema";
+import { AttendancePanel } from "./attendance-panel";
+import { periodDates } from "./attendance";
+import { defaultAttendance, type Employee, type EmployeeInput, type PayrollApi, type PayrollLine, type Period,
+  type Preview, type Run, type Theme, type UpdateStatus } from "./schema";
 import "./style.css";
 
 declare global { interface Window { payroll: PayrollApi } }
@@ -13,6 +16,8 @@ const money = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP
 const date = new Intl.DateTimeFormat("en-PH", { dateStyle: "long", timeZone: "UTC" });
 const formatMoney = (cents: number) => money.format(cents / 100);
 const formatDate = (value: string) => date.format(new Date(value + "T00:00:00Z"));
+const formatHours = (value: number) => (value / 100).toLocaleString("en-PH", { maximumFractionDigits: 2 });
+const employeeCount = (count: number) => `${count} ${count === 1 ? "employee" : "employees"}`;
 const monthNow = () => {
   const now = new Date();
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0")].join("-");
@@ -31,15 +36,69 @@ function ThemeIcon({ dark }: { dark: boolean }) {
   </svg>;
 }
 
-function PayTable({ lines, total }: { lines: PayLine[]; total: number }) {
+function PayTable({ lines, total, onPayslip }: {
+  lines: PayrollLine[]; total: number; onPayslip?: (line: PayrollLine) => void;
+}) {
+  const hasAttendance = lines.some(({ attendance }) => attendance);
   return <div className="table-wrap"><table>
-    <thead><tr><th>Employee</th><th className="numeric">Monthly salary</th><th className="numeric">Pay this run</th></tr></thead>
+    <thead><tr><th>Employee</th><th className="numeric">Monthly salary</th>
+      {hasAttendance && <><th className="numeric">Regular pay</th><th className="numeric">Overtime pay</th></>}
+      <th className="numeric">Pay this run</th>{onPayslip && <th><span className="sr-only">Payslip</span></th>}</tr></thead>
     <tbody>{lines.map((line) => <tr key={line.id}>
       <th scope="row">{line.name}</th><td className="numeric">{formatMoney(line.salaryCents)}</td>
+      {hasAttendance && <><td className="numeric">{line.attendance ? formatMoney(line.attendance.regularCents) : "—"}</td>
+        <td className="numeric">{line.attendance ? formatMoney(line.attendance.overtimeCents) : "—"}</td></>}
       <td className="numeric"><strong>{formatMoney(line.amountCents)}</strong></td>
+      {onPayslip && <td className="numeric"><button onClick={() => onPayslip(line)}
+        aria-label={`Payslip for ${line.name}`}>Payslip</button></td>}
     </tr>)}</tbody>
-    <tfoot><tr><th scope="row">Total payroll</th><td></td><td className="numeric">{formatMoney(total)}</td></tr></tfoot>
+    <tfoot><tr><th scope="row" colSpan={hasAttendance ? 4 : 2}>Total payroll</th>
+      <td className="numeric">{formatMoney(total)}</td>{onPayslip && <td />}</tr></tfoot>
   </table></div>;
+}
+
+function Payslip({ run, line, close }: { run: Run; line: PayrollLine; close: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const dates = periodDates(run.period);
+  const pay = line.attendance;
+  async function save() {
+    setSaving(true);
+    setMessage("");
+    setError("");
+    try { if (await api.savePayslipPdf()) setMessage("Payslip saved."); }
+    catch (cause) { setError(errorText(cause)); }
+    finally { setSaving(false); }
+  }
+  return <AppDialog title="Payslip preview" className="payslip-dialog" onCancel={() => { if (!saving) close(); }}
+    actions={<><button disabled={saving} onClick={close}>Close</button>
+      <button className="primary" disabled={saving} onClick={() => void save()}>Save PDF</button></>}>
+    <article className="payslip-paper">
+      <header className="slip-header">
+        <div><img src="./logo.svg" alt="" width="33" height="33" /><strong>Payroll Lite</strong></div>
+        <h2>Payslip</h2>
+      </header>
+      <dl className="slip-metadata">
+        <div><dt>Employee</dt><dd className="slip-name">{line.name}</dd><dd>{scheduleName[line.schedule]}</dd></div>
+        <div><dt>Pay period</dt><dd>{formatDate(dates[0].date)} – {formatDate(dates[dates.length - 1].date)}</dd>
+          <dd>Payday {formatDate(run.payday)}</dd></div>
+      </dl>
+      {pay && <dl className="slip-attendance">
+        <div><dt>Scheduled hours</dt><dd>{formatHours(pay.scheduledHours)}</dd></div>
+        <div><dt>Regular hours</dt><dd>{formatHours(pay.regularHours)}</dd></div>
+        <div><dt>Overtime hours</dt><dd>{formatHours(pay.overtimeHours)}</dd></div>
+      </dl>}
+      <table className="slip-earnings">
+        <thead><tr><th>Earnings</th><th className="numeric">Amount</th></tr></thead>
+        <tbody><tr><th scope="row">Regular pay</th><td className="numeric">{formatMoney(pay?.regularCents ?? line.amountCents)}</td></tr>
+          {pay && <tr><th scope="row">Overtime pay</th><td className="numeric">{formatMoney(pay.overtimeCents)}</td></tr>}</tbody>
+        <tfoot><tr><th scope="row">Total pay</th><td className="numeric">{formatMoney(line.amountCents)}</td></tr></tfoot>
+      </table>
+    </article>
+    {message && <p className="slip-feedback" role="status">{message}</p>}
+    {error && <p className="slip-feedback failure" role="alert">{error}</p>}
+  </AppDialog>;
 }
 
 function App() {
@@ -47,8 +106,13 @@ function App() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [history, setHistory] = useState<Run[]>([]);
   const [period, setPeriod] = useState<Period>({ month: monthNow(), cutoff: "monthly" });
+  const [attendanceRun, setAttendanceRun] = useState<Preview>();
+  const [attendance, setAttendance] = useState(defaultAttendance);
+  const [attendanceEmployee, setAttendanceEmployee] = useState<string>();
+  const [doneIds, setDoneIds] = useState<string[]>([]);
   const [review, setReview] = useState<Preview>();
   const [selected, setSelected] = useState<Run>();
+  const [payslip, setPayslip] = useState<{ run: Run; line: PayrollLine }>();
   const [editor, setEditor] = useState<EmployeeInput>();
   const [approved, setApproved] = useState<Run>();
   const [confirming, setConfirming] = useState(false);
@@ -91,11 +155,36 @@ function App() {
     setError("");
     setTab(next);
   }
+  async function openAttendance(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try { setAttendanceRun(await api.preview(period)); }
+    catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  }
+  function resetAttendance() {
+    setAttendance(defaultAttendance);
+    setAttendanceEmployee(undefined);
+    setDoneIds([]);
+  }
+  function changeAttendance(next: typeof attendance, employeeId?: string) {
+    setAttendance(next);
+    setDoneIds((current) => employeeId ? current.filter((id) => id !== employeeId) : []);
+  }
+  function toggleAttendanceDone(employeeId: string) {
+    setDoneIds((current) => current.includes(employeeId)
+      ? current.filter((id) => id !== employeeId) : [...current, employeeId]);
+  }
+  function changePeriod(next: Period) {
+    if (period.month !== next.month || period.cutoff !== next.cutoff) resetAttendance();
+    setPeriod(next);
+  }
   async function reviewPayroll(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    try { setReview(await api.preview(period)); }
+    try { setReview(await api.preview(period, attendance)); }
     catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   }
@@ -104,10 +193,12 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const run = await api.approve(preview.period, preview.revision);
+      const run = await api.approve(preview.period, preview.revision, preview.attendance);
       setHistory((current) => [run, ...current]);
       setApproved(run);
       setReview(undefined);
+      setAttendanceRun(undefined);
+      resetAttendance();
     } catch (cause) {
       setReview(undefined);
       setError(errorText(cause));
@@ -154,33 +245,36 @@ function App() {
       <div className="workspace">
         {error && <p className="failure error-banner" role="alert">{error}</p>}
         {tab === "Payroll" && <>
-          <div className="page-heading"><div><h1>Payroll</h1><p>Choose a pay period, review the amounts, then approve payroll.</p></div></div>
+          <div className="page-heading"><div><h1>Payroll</h1><p>Choose a pay period, record attendance, then review and approve.</p></div></div>
           <ol className="steps" aria-label="Payroll steps">
-            {["Pay period", "Review", "Approved"].map((label, index) => <li key={label}
-              aria-current={index === (approved ? 2 : review ? 1 : 0) ? "step" : undefined}>{label}</li>)}
+            {["Pay period", "Attendance", "Review", "Approved"].map((label, index) => <li key={label}
+              aria-current={index === (approved ? 3 : review ? 2 : attendanceRun ? 1 : 0) ? "step" : undefined}>{label}</li>)}
           </ol>
           {approved ? <section className="panel">
-            <div className="panel-heading"><div><h2>Payroll approved</h2><p>{formatDate(approved.payday)} · {approved.lines.length} employees</p></div>
+            <div className="panel-heading"><div><h2>Payroll approved</h2><p>{formatDate(approved.payday)} · {employeeCount(approved.lines.length)}</p></div>
               <strong className="total">{formatMoney(approved.totalCents)}</strong></div>
             <div className="panel-actions"><button onClick={() => { setSelected(approved); changeTab("History"); }}>View in history</button>
               <button className="primary" onClick={() => setApproved(undefined)}>New payroll</button></div>
           </section> : review ? <section className="panel">
-            <div className="panel-heading"><div><h2>Review payroll</h2><p>{formatDate(review.payday)} · {review.lines.length} employees</p></div></div>
+            <div className="panel-heading"><div><h2>Review payroll</h2><p>{formatDate(review.payday)} · {employeeCount(review.lines.length)}</p></div></div>
             {review.lines.length ? <PayTable lines={review.lines} total={review.totalCents} /> :
               <p className="empty">No employees are assigned to this payroll.</p>}
             <div className="panel-actions"><button disabled={busy} onClick={() => setReview(undefined)}>Back</button>
               <button className="primary" disabled={busy || !review.lines.length} onClick={() => setConfirming(true)}>Approve payroll</button></div>
-          </section> : employees.length ? <form className="panel" onSubmit={reviewPayroll}>
+          </section> : attendanceRun ? <AttendancePanel run={attendanceRun} value={attendance} change={changeAttendance}
+            selectedId={attendanceEmployee} onSelect={setAttendanceEmployee} doneIds={doneIds} onToggleDone={toggleAttendanceDone}
+            onBack={() => setAttendanceRun(undefined)} onReview={reviewPayroll} busy={busy} /> :
+          employees.length ? <form className="panel" onSubmit={openAttendance}>
             <div className="panel-heading"><div><h2>Select a pay period</h2><p>Choose the schedule for this payroll run.</p></div></div>
             <div className="fields">
               <label htmlFor="period-month">Month<input id="period-month" type="month" required value={period.month}
-                onChange={(event) => setPeriod({ ...period, month: event.target.value })} /></label>
+                onChange={(event) => changePeriod({ ...period, month: event.target.value })} /></label>
               <label htmlFor="cutoff">Pay schedule<select id="cutoff" value={period.cutoff}
-                onChange={(event) => setPeriod({ ...period, cutoff: event.target.value as Period["cutoff"] })}>
+                onChange={(event) => changePeriod({ ...period, cutoff: event.target.value as Period["cutoff"] })}>
                 <option value="monthly">Monthly · last day</option><option value="first">Twice monthly · 15th</option>
                 <option value="second">Twice monthly · 30th</option></select></label>
             </div>
-            <div className="panel-actions"><button className="primary" disabled={busy}>Review payroll</button></div>
+            <div className="panel-actions"><button className="primary" disabled={busy}>Continue to attendance</button></div>
           </form> : <section className="panel empty"><h2>Add your first employee</h2>
             <p>Enter their monthly salary and choose when they get paid.</p>
             <button className="primary" onClick={() => { changeTab("Employees"); openEmployee(); }}>Add employee</button>
@@ -204,7 +298,7 @@ function App() {
             {selected ? <>
               <div className="panel-heading"><div><h2>{formatDate(selected.payday)}</h2><p>{cutoffName[selected.period.cutoff]} payroll</p></div>
                 <button onClick={() => setSelected(undefined)}>Back to history</button></div>
-              <PayTable lines={selected.lines} total={selected.totalCents} />
+              <PayTable lines={selected.lines} total={selected.totalCents} onPayslip={(line) => setPayslip({ run: selected, line })} />
             </> : history.length ? <div className="table-wrap"><table><thead><tr><th>Payday</th><th>Schedule</th><th>Employees</th>
               <th className="numeric">Total</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{history.map((run) => <tr key={run.period.month + run.period.cutoff}><th scope="row">{formatDate(run.payday)}</th>
@@ -241,6 +335,7 @@ function App() {
       actions={<button className="primary" onClick={() => { localStorage.setItem("version", version); setReleaseNotes(false); }}>Got it</button>}>
       <p>Payroll Lite {version} is installed.</p>
     </AppDialog>}
+    {payslip && <Payslip {...payslip} close={() => setPayslip(undefined)} />}
   </div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

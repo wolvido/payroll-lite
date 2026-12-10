@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, net, protocol } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol } from "electron";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -43,6 +44,17 @@ app.whenReady().then(() => {
   handle("downloadUpdate", updates.openInstaller);
   handle("restartUpdate", () => updates.restart(() => !editorOpen));
   handle("setEditorOpen", (open: unknown) => { editorOpen = open === true; });
+  handle("savePayslipPdf", async () => {
+    const current = window;
+    if (!current) return false;
+    const { canceled, filePath } = await dialog.showSaveDialog(current, {
+      title: "Save payslip", defaultPath: "Payslip.pdf", filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (canceled || !filePath) return false;
+    const pdf = await current.webContents.printToPDF({ pageSize: "A5", landscape: true, printBackground: true, preferCSSPageSize: true });
+    await writeFile(filePath, pdf);
+    return true;
+  });
   handle("theme", (value: unknown) => {
     if (value !== "light" && value !== "dark") throw new Error("Unknown theme.");
     if (process.platform !== "darwin") window?.setTitleBarOverlay({
