@@ -103,5 +103,14 @@ export function createPayroll(db: DatabaseSync) {
       throw error;
     }
   }
-  return { employees, saveEmployee, preview, approve, history };
+  function deleteRun(input: unknown, approvedAt: unknown, revision: unknown) {
+    const { month, cutoff } = periodInput.parse(input);
+    if (typeof approvedAt !== "string" || typeof revision !== "string") throw new Error("Invalid payroll record.");
+    const result = db.prepare(`
+      DELETE FROM pay_runs WHERE month = ? AND cutoff = ?
+        AND json_extract(snapshot, '$.approvedAt') = ? AND json_extract(snapshot, '$.revision') = ?
+    `).run(month, cutoff, approvedAt, revision);
+    if (!result.changes) throw new Error("This payroll has changed or was already deleted. Reopen History to check.");
+  }
+  return { employees, saveEmployee, preview, approve, history, deleteRun };
 }

@@ -7,6 +7,7 @@ const api: PayrollApi = {
   preview: (period, attendance) => ipcRenderer.invoke("preview", period, attendance),
   approve: (period, revision, attendance) => ipcRenderer.invoke("approve", period, revision, attendance),
   history: () => ipcRenderer.invoke("history"),
+  deleteRun: (period, approvedAt, revision) => ipcRenderer.invoke("deleteRun", period, approvedAt, revision),
   version: () => ipcRenderer.invoke("version"),
   theme: (theme) => ipcRenderer.invoke("theme", theme),
   checkUpdate: () => ipcRenderer.invoke("checkUpdate"),

@@ -63,7 +63,11 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await page.getByRole("button", { name: "Mark done", exact: true }).click();
     await page.getByRole("button", { name: "Review payroll" }).click();
     await page.getByRole("heading", { name: "Review payroll" }).waitFor();
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const steps = page.getByRole("list", { name: "Payroll steps" });
+    await steps.getByRole("button", { name: "Attendance", exact: true }).click();
+    await steps.getByRole("button", { name: "Pay period", exact: true }).click();
+    assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "2028-02");
+    await page.getByRole("button", { name: "Continue to attendance" }).click();
     assert.match(await mara.innerText(), /Done/);
     assert.match(await tess.innerText(), /Done/);
     assert.equal(await firstDay.getByLabel(/overtime hours$/).inputValue(), "2");
@@ -116,6 +120,24 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await slip.getByText("Payslip saved.").waitFor();
     assert.match((await readFile(pdf)).toString("latin1", 0, 10), /^%PDF-/);
     await slip.getByRole("button", { name: "Close" }).click();
+
+    const run = await page.evaluate(async () => (await window.payroll.history())[0]);
+    await page.getByRole("button", { name: "Delete payroll", exact: true }).click();
+    const deleteDialog = page.getByRole("dialog", { name: "Delete payroll?" });
+    await deleteDialog.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await page.getByRole("button", { name: "Payslip for Mara Santos" }).count(), 1);
+    await assert.rejects(page.evaluate((record) => window.payroll.deleteRun(record.period, record.approvedAt, "stale"), run),
+      /changed or was already deleted/);
+    await page.getByRole("button", { name: "Delete payroll", exact: true }).click();
+    await deleteDialog.getByRole("button", { name: "Delete payroll", exact: true }).click();
+    await page.getByText("No approved payroll runs yet.").waitFor();
+    const reopened = await page.evaluate((period) => window.payroll.preview(period), run.period);
+    assert.deepEqual(reopened.lines.map(({ name }) => name), ["Tess Cruz"]);
+    await page.evaluate((preview) => window.payroll.approve(preview.period, preview.revision, preview.attendance), reopened);
+    await assert.rejects(page.evaluate((record) => window.payroll.deleteRun(record.period, record.approvedAt, record.revision), run),
+      /changed or was already deleted/);
+    const replacements = await page.evaluate(() => window.payroll.history());
+    assert.deepEqual(replacements.map(({ revision }) => revision), [reopened.revision]);
 
     await app.evaluate(({ app }) => {
       const tag = "v" + app.getVersion();

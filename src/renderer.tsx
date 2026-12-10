@@ -108,6 +108,7 @@ function App() {
   const [period, setPeriod] = useState<Period>({ month: monthNow(), cutoff: "monthly" });
   const [attendanceRun, setAttendanceRun] = useState<Preview>();
   const [attendance, setAttendance] = useState(defaultAttendance);
+  const [attendanceNotice, setAttendanceNotice] = useState("");
   const [attendanceEmployee, setAttendanceEmployee] = useState<string>();
   const [doneIds, setDoneIds] = useState<string[]>([]);
   const [review, setReview] = useState<Preview>();
@@ -116,6 +117,8 @@ function App() {
   const [editor, setEditor] = useState<EmployeeInput>();
   const [approved, setApproved] = useState<Run>();
   const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<Run>();
+  const [deleteError, setDeleteError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState("");
@@ -155,16 +158,37 @@ function App() {
     setError("");
     setTab(next);
   }
+  function goToPayPeriod() {
+    setError("");
+    setApproved(undefined);
+    setReview(undefined);
+    setAttendanceRun(undefined);
+  }
+  function goToAttendance() {
+    setError("");
+    setReview(undefined);
+  }
   async function openAttendance(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    try { setAttendanceRun(await api.preview(period)); }
+    try {
+      const run = await api.preview(period);
+      const eligible = new Set(run.lines.map(({ id }) => id));
+      const entries = attendance.entries.filter(({ employeeId }) => eligible.has(employeeId));
+      if (entries.length !== attendance.entries.length) {
+        setAttendance({ ...attendance, entries });
+        setAttendanceNotice("Attendance entries for employees no longer on this run were removed.");
+      }
+      setDoneIds((current) => current.filter((id) => eligible.has(id)));
+      setAttendanceRun(run);
+    }
     catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   }
   function resetAttendance() {
     setAttendance(defaultAttendance);
+    setAttendanceNotice("");
     setAttendanceEmployee(undefined);
     setDoneIds([]);
   }
@@ -204,6 +228,23 @@ function App() {
       setError(errorText(cause));
     } finally { setBusy(false); }
   }
+  async function deletePayroll(run: Run) {
+    setBusy(true);
+    setDeleteError("");
+    try {
+      await api.deleteRun(run.period, run.approvedAt, run.revision);
+      setHistory((current) => current.filter((record) => record !== run));
+      setSelected(undefined);
+      setDeleting(undefined);
+      if (approved === run) setApproved(undefined);
+      if (period.month === run.period.month) {
+        setReview(undefined);
+        setAttendanceRun(undefined);
+      }
+    } catch (cause) {
+      setDeleteError(errorText(cause));
+    } finally { setBusy(false); }
+  }
   async function saveEmployee(event: FormEvent) {
     event.preventDefault();
     if (!editor) return;
@@ -223,6 +264,7 @@ function App() {
 
   const updateBusy = update?.status === "checking" || update?.status === "downloading" || update?.status === "restarting";
   const toggle = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  const payrollStep = approved ? 3 : review ? 2 : attendanceRun ? 1 : 0;
   return <div className="app">
     <header className="app-header">
       <div className="brand"><img src="./logo.svg" alt="" width="30" height="30" /><strong>Payroll Lite</strong>
@@ -247,23 +289,29 @@ function App() {
         {tab === "Payroll" && <>
           <div className="page-heading"><div><h1>Payroll</h1><p>Choose a pay period, record attendance, then review and approve.</p></div></div>
           <ol className="steps" aria-label="Payroll steps">
-            {["Pay period", "Attendance", "Review", "Approved"].map((label, index) => <li key={label}
-              aria-current={index === (approved ? 3 : review ? 2 : attendanceRun ? 1 : 0) ? "step" : undefined}>{label}</li>)}
+            <li aria-current={payrollStep === 0 ? "step" : undefined}>
+              {payrollStep > 0 ? <button type="button" disabled={busy} onClick={goToPayPeriod}>Pay period</button> : <span>Pay period</span>}
+            </li>
+            <li aria-current={payrollStep === 1 ? "step" : undefined}>
+              {payrollStep === 2 ? <button type="button" disabled={busy} onClick={goToAttendance}>Attendance</button> : <span>Attendance</span>}
+            </li>
+            <li aria-current={payrollStep === 2 ? "step" : undefined}><span>Review</span></li>
+            <li aria-current={payrollStep === 3 ? "step" : undefined}><span>Approved</span></li>
           </ol>
           {approved ? <section className="panel">
             <div className="panel-heading"><div><h2>Payroll approved</h2><p>{formatDate(approved.payday)} · {employeeCount(approved.lines.length)}</p></div>
               <strong className="total">{formatMoney(approved.totalCents)}</strong></div>
             <div className="panel-actions"><button onClick={() => { setSelected(approved); changeTab("History"); }}>View in history</button>
-              <button className="primary" onClick={() => setApproved(undefined)}>New payroll</button></div>
+              <button className="primary" onClick={goToPayPeriod}>New payroll</button></div>
           </section> : review ? <section className="panel">
             <div className="panel-heading"><div><h2>Review payroll</h2><p>{formatDate(review.payday)} · {employeeCount(review.lines.length)}</p></div></div>
             {review.lines.length ? <PayTable lines={review.lines} total={review.totalCents} /> :
               <p className="empty">No employees are assigned to this payroll.</p>}
-            <div className="panel-actions"><button disabled={busy} onClick={() => setReview(undefined)}>Back</button>
+            <div className="panel-actions"><button disabled={busy} onClick={goToAttendance}>Back</button>
               <button className="primary" disabled={busy || !review.lines.length} onClick={() => setConfirming(true)}>Approve payroll</button></div>
-          </section> : attendanceRun ? <AttendancePanel run={attendanceRun} value={attendance} change={changeAttendance}
+          </section> : attendanceRun ? <AttendancePanel run={attendanceRun} value={attendance} change={changeAttendance} notice={attendanceNotice}
             selectedId={attendanceEmployee} onSelect={setAttendanceEmployee} doneIds={doneIds} onToggleDone={toggleAttendanceDone}
-            onBack={() => setAttendanceRun(undefined)} onReview={reviewPayroll} busy={busy} /> :
+            onBack={goToPayPeriod} onReview={reviewPayroll} busy={busy} /> :
           employees.length ? <form className="panel" onSubmit={openAttendance}>
             <div className="panel-heading"><div><h2>Select a pay period</h2><p>Choose the schedule for this payroll run.</p></div></div>
             <div className="fields">
@@ -297,7 +345,8 @@ function App() {
           <section className="panel">
             {selected ? <>
               <div className="panel-heading"><div><h2>{formatDate(selected.payday)}</h2><p>{cutoffName[selected.period.cutoff]} payroll</p></div>
-                <button onClick={() => setSelected(undefined)}>Back to history</button></div>
+                <div className="workspace-actions"><button onClick={() => setSelected(undefined)}>Back to history</button>
+                  <button className="failure" onClick={() => { setDeleteError(""); setDeleting(selected); }}>Delete payroll</button></div></div>
               <PayTable lines={selected.lines} total={selected.totalCents} onPayslip={(line) => setPayslip({ run: selected, line })} />
             </> : history.length ? <div className="table-wrap"><table><thead><tr><th>Payday</th><th>Schedule</th><th>Employees</th>
               <th className="numeric">Total</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -330,6 +379,13 @@ function App() {
       actions={<><button onClick={() => setConfirming(false)}>Back to review</button>
         <button className="primary" onClick={() => void approvePayroll(review)}>Approve</button></>}>
       <p>Save {formatMoney(review.totalCents)} for {formatDate(review.payday)} to History. Approved amounts are locked.</p>
+    </AppDialog>}
+    {deleting && <AppDialog title="Delete payroll?" onCancel={() => { if (!busy) setDeleting(undefined); }}
+      actions={<><button autoFocus disabled={busy} onClick={() => setDeleting(undefined)}>Cancel</button>
+        <button className="destructive" disabled={busy} onClick={() => void deletePayroll(deleting)}>Delete payroll</button></>}>
+      <p>{cutoffName[deleting.period.cutoff]} payroll · {formatDate(deleting.payday)} · {formatMoney(deleting.totalCents)}</p>
+      <p>This permanently removes the run and its payslips from History. You can run payroll for this period again. Any payments already made are unaffected.</p>
+      {deleteError && <p role="alert" className="failure">{deleteError}</p>}
     </AppDialog>}
     {releaseNotes && <AppDialog title="What’s new" onCancel={() => { localStorage.setItem("version", version); setReleaseNotes(false); }}
       actions={<button className="primary" onClick={() => { localStorage.setItem("version", version); setReleaseNotes(false); }}>Got it</button>}>

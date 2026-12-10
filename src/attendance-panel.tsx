@@ -4,8 +4,9 @@ import type { Attendance, AttendanceEntry, Preview } from "./schema";
 
 const workdayLabel = new Intl.DateTimeFormat("en-PH", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
-export function AttendancePanel({ run, value, change, selectedId, onSelect, doneIds, onToggleDone, onBack, onReview, busy }: {
+export function AttendancePanel({ run, value, change, notice, selectedId, onSelect, doneIds, onToggleDone, onBack, onReview, busy }: {
   run: Preview; value: Attendance; change: (value: Attendance, employeeId?: string) => void;
+  notice: string;
   selectedId?: string; onSelect: (id: string) => void; doneIds: string[]; onToggleDone: (id: string) => void;
   onBack: () => void; onReview: (event: FormEvent) => void; busy: boolean;
 }) {
@@ -35,6 +36,7 @@ export function AttendancePanel({ run, value, change, selectedId, onSelect, done
 
   return <form className="panel" onSubmit={onReview}>
     <div className="panel-heading"><div><h2>Attendance</h2><p>Scheduled days start as full days. Change any exceptions and enter overtime separately.</p></div></div>
+    {notice && <p className="status" role="status">{notice}</p>}
     <div className="fields attendance-fields">
       <label>Workweek<select aria-label="Workweek" value={value.workweek} onChange={(event) =>
         changeSchedule(Number(event.target.value) as Attendance["workweek"], value.dailyHours)}>

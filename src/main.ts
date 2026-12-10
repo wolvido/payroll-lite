@@ -38,6 +38,7 @@ app.whenReady().then(() => {
   handle("preview", payroll.preview);
   handle("approve", payroll.approve);
   handle("history", payroll.history);
+  handle("deleteRun", payroll.deleteRun);
   handle("version", () => app.getVersion());
   handle("checkUpdate", updates.check);
   handle("updateStatus", updates.get);

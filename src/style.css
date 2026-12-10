@@ -49,7 +49,9 @@ h1 { font-size: 30px; letter-spacing: -.035em; line-height: 1.2; }
 h2 { font-size: 17px; letter-spacing: -.015em; }
 .page-heading p, .panel-heading p, .empty p { margin-top: 4px; color: var(--text-muted); }
 .steps { list-style: none; display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
-.steps li { color: var(--text-muted); padding: 8px 16px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.steps li { color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.steps span, .steps button { display: block; padding: 8px 16px; }
+.steps button { min-height: 0; border: 0; background: transparent; color: var(--violet); text-decoration: underline; text-underline-offset: 3px; }
 .steps [aria-current] { color: var(--violet); border-color: var(--violet); font-weight: 700; }
 .panel { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
 .panel-heading { padding: 17px 20px; border-bottom: 1px solid var(--line); }
@@ -71,6 +73,8 @@ tfoot { font-weight: 700; }
 .empty button { margin-top: 14px; }
 .error-banner { padding: 9px 12px; border: 1px solid var(--line); background: var(--panel); }
 .failure { color: var(--danger); }
+button.destructive { color: light-dark(#fff, #281319); background: var(--danger); border-color: transparent; }
+button.destructive:hover:enabled { background: light-dark(#89192e, #ffcad0); }
 .employee-form { display: grid; gap: 12px; margin-top: 10px; }
 .employee-form p { margin: 0; }
 .update-dialog { width: min(420px, 100% - 32px); padding: 20px; color: inherit; background: var(--panel); border: 1px solid var(--line); }

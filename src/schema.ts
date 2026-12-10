@@ -53,6 +53,7 @@ export interface PayrollApi {
   preview(period: Period, attendance?: Attendance): Promise<Preview>;
   approve(period: Period, revision: string, attendance?: Attendance): Promise<Run>;
   history(): Promise<Run[]>;
+  deleteRun(period: Period, approvedAt: string, revision: string): Promise<void>;
   version(): Promise<string>;
   theme(theme: Theme): Promise<void>;
   checkUpdate(): Promise<UpdateStatus>;

@@ -9,6 +9,8 @@ Payroll Lite is a Windows desktop app for salary payroll. Add an employee, enter
 
 The first approved run that includes an employee fixes their salary and schedule for that month. Edits can affect future months and any month in which the employee has not yet been included in an approved run. Each period can be approved once.
 
+Use the steps at the top of Payroll to go back while preparing a run. Attendance is kept when you return to the same period. To remove an approved run, open it in **History**, select **Delete payroll**, and confirm. This removes the saved run and its in-app payslips and lets you run that period again. Payments already made and PDFs previously exported are unaffected.
+
 In **Attendance**, choose an employee from the left panel and select **Mark done** after reviewing their hours. Editing their hours returns them to **To review**. Scheduled dates start as full days. Select half day, partial hours, or absent for exceptions and enter overtime separately. The initial settings are Monday–Friday, eight hours, and a 1.25× overtime multiplier for ordinary workdays. Payroll Lite applies one editable multiplier to the run. Rest days and holidays have separate rates under [Article 87 of the Philippine Labor Code](https://lawphil.net/statutes/presdecs/pd1974/pd_442_1974.html).
 
 The regular rate is the scheduled pay for the run divided by the scheduled hours in that pay period. Regular pay uses recorded regular hours. Overtime pay uses recorded overtime hours and the selected multiplier. The first twice-monthly period covers days 1–15 and the second covers day 16 through month-end. Changes to attendance remain in the open run until approval. Approved hours and amounts are retained in History.
