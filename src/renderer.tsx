@@ -35,6 +35,15 @@ const errorText = (error: unknown) => String(error instanceof Error ? error.mess
   .replace(/^Error invoking remote method '[^']+': Error: /, "");
 const newEmployee = (): EmployeeInput => ({ name: "", salary: "", schedule: "monthly" });
 
+function PayrollLogo({ size }: { size: number }) {
+  return <svg className="payroll-logo" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    <rect width="48" height="48" rx="10" fill="currentColor" />
+    <g fill="none" stroke="#fff" strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 12h20v24H14zM19 19h10m-10 5h8m-8 5h3" /><path d="m25 29 2 2 4-5" />
+    </g>
+  </svg>;
+}
+
 function ThemeIcon({ dark }: { dark: boolean }) {
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -121,7 +130,7 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
     </form> :
     <article className="payslip-paper">
       <header className="slip-header">
-        <div>{!info?.company && <img src="./logo.svg" alt="" width="33" height="33" />}<strong>{info?.company || "Payroll Lite"}</strong></div>
+        <div>{!info?.company && <PayrollLogo size={33} />}<strong>{info?.company || "Payroll Lite"}</strong></div>
         <h2>Payslip</h2>
       </header>
       <dl className="slip-metadata">
@@ -328,7 +337,7 @@ function App() {
   const activeRun = matchingRuns.find((run) => selected && runKey(run) === runKey(selected)) ?? matchingRuns[0];
   return <div className="app">
     <header className="app-header">
-      <div className="brand"><img src="./logo.svg" alt="" width="30" height="30" /><strong>Payroll Lite</strong>
+      <div className="brand"><PayrollLogo size={30} /><strong>Payroll Lite</strong>
         {version && <small>v{version}</small>}</div>
       <nav className="main-nav" aria-label="Main navigation">{tabs.map((item) => <button key={item}
         aria-current={tab === item ? "page" : undefined} disabled={busy} onClick={() => changeTab(item)}>{item}</button>)}</nav>

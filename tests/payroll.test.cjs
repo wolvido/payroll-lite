@@ -126,6 +126,12 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await page.getByRole("button", { name: "Payslip for Mara Santos" }).click();
     const slip = page.getByRole("dialog", { name: "Payslip preview" });
     await slip.getByText("Mara Santos", { exact: true }).waitFor();
+    const defaultBrand = await slip.locator(".payslip-paper").evaluate((paper) =>
+      [".payroll-logo", ".slip-header h2", ".slip-attendance", ".slip-earnings tfoot"].map((selector, index) => {
+        const style = getComputedStyle(paper.querySelector(selector));
+        return index < 2 ? style.color : style.backgroundColor;
+      }));
+    assert.deepEqual(defaultBrand, ["rgb(117, 72, 37)", "rgb(117, 72, 37)", "rgb(245, 239, 233)", "rgb(245, 239, 233)"]);
     await slip.getByText("78.5", { exact: true }).waitFor();
     assert.ok((await slip.getByRole("row", { name: /Late time deduction/ }).innerText()).includes(number.format(lateCents / 100)));
     assert.ok((await slip.getByRole("row", { name: /Late penalty/ }).innerText()).includes("25.25"));

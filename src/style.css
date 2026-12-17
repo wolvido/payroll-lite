@@ -47,6 +47,8 @@ button.primary:hover:enabled { background: light-dark(#54347f, #cdbaff); }
 .app-header button { app-region: no-drag; white-space: nowrap; }
 .brand, .header-actions, .main-nav { display: flex; flex: none; align-items: center; gap: 8px; }
 .brand strong { white-space: nowrap; font-size: 16px; }
+.payroll-logo { flex: none; color: #7049a2; }
+:root[data-theme="white-brown"] .payroll-logo { color: #754825; }
 .brand small, .muted { color: var(--text-muted); }
 .header-actions { margin-inline-start: auto; }
 .theme-button { display: grid; width: 36px; place-items: center; padding: 0; color: var(--violet); }
@@ -144,7 +146,6 @@ button.destructive:hover:enabled { background: light-dark(#89192e, #ffcad0); }
   --slip-line: #dfd3c8;
   --slip-tint: #f5efe9;
 }
-:root[data-theme="white-brown"] .slip-header img { filter: sepia(1) saturate(1.8); }
 :root[data-theme="dark"] .payslip-paper {
   --slip-paper: #1b1424;
   --slip-ink: #eee7f8;
