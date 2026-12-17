@@ -19,7 +19,8 @@ export function AttendancePanel({ run, value, change, notice, selectedId, onSele
     const regular = scheduled ? value.dailyHours : 0;
     const entry = { employeeId, date, regularHours: regular, overtimeHours: 0, ...entries.get(date), ...fields };
     const retained = value.entries.filter((existing) => existing.employeeId !== employeeId || existing.date !== date);
-    change({ ...value, entries: entry.regularHours === regular && !entry.overtimeHours ? retained : [...retained, entry] }, employeeId);
+    const isDefault = entry.regularHours === regular && !entry.overtimeHours && !entry.lateMinutes && !entry.latePenaltyCents;
+    change({ ...value, entries: isDefault ? retained : [...retained, entry] }, employeeId);
   }
 
   function changeSchedule(workweek: Attendance["workweek"], dailyHours: number) {
@@ -30,7 +31,8 @@ export function AttendancePanel({ run, value, change, notice, selectedId, onSele
       const isScheduled = weekday <= workweek;
       const regularHours = !isScheduled ? 0 : !wasScheduled || entry.regularHours === value.dailyHours ? dailyHours :
         entry.regularHours === Math.floor(value.dailyHours / 2) ? Math.floor(dailyHours / 2) : Math.min(entry.regularHours, dailyHours);
-      return regularHours === (isScheduled ? dailyHours : 0) && !entry.overtimeHours ? [] : [{ ...entry, regularHours }];
+      const isDefault = regularHours === (isScheduled ? dailyHours : 0) && !entry.overtimeHours && !entry.lateMinutes && !entry.latePenaltyCents;
+      return isDefault ? [] : [{ ...entry, regularHours }];
     }) });
   }
 
@@ -48,6 +50,7 @@ export function AttendancePanel({ run, value, change, notice, selectedId, onSele
         aria-describedby="overtime-default"
         onChange={(event) => change({ ...value, overtimeRate: Math.round((event.target.valueAsNumber || 0) * 100) })} /></label>
       <p id="overtime-default" className="muted attendance-overtime-note">1.25× is the ordinary-workday default. One multiplier applies to the whole run. Rest days and holidays have separate rates.</p>
+      <p className="muted attendance-overtime-note">Enter regular hours before subtracting late minutes. Payroll deducts the missed time once. Enter an additional peso penalty only if it applies.</p>
     </div>
     {employee ? <div className="attendance-workspace">
       <aside className="attendance-employees" aria-labelledby="attendance-employee-list">
@@ -69,12 +72,14 @@ export function AttendancePanel({ run, value, change, notice, selectedId, onSele
           }}>{doneIds.includes(employee.id) ? "Mark not done" : "Mark done"}</button>
         </div>
         <div className="table-wrap attendance-table"><table>
-          <thead><tr><th>Date</th><th>Attendance</th><th>Regular hours</th><th>Overtime hours</th></tr></thead>
+          <thead><tr><th>Date</th><th>Attendance</th><th>Regular hours</th><th>Late minutes</th><th>Late penalty (₱)</th><th>Overtime hours</th></tr></thead>
           <tbody>{dates.map(({ date, weekday }) => {
             const scheduled = weekday <= value.workweek;
             const entry = entries.get(date);
             const regular = entry?.regularHours ?? (scheduled ? value.dailyHours : 0);
             const overtime = entry?.overtimeHours ?? 0;
+            const late = entry?.lateMinutes ?? 0;
+            const penalty = entry?.latePenaltyCents ?? 0;
             const half = Math.floor(value.dailyHours / 2);
             const mode = regular === value.dailyHours ? "full" : regular === half ? "half" : regular === 0 ? "absent" : "partial";
             const label = workdayLabel.format(new Date(date + "T00:00:00Z"));
@@ -89,6 +94,16 @@ export function AttendancePanel({ run, value, change, notice, selectedId, onSele
               <td>{scheduled ? <input aria-label={label + " regular hours"} type="number" min="0" max={value.dailyHours / 100}
                 required step=".01" value={regular / 100}
                 onChange={(event) => setEntry(date, scheduled, { regularHours: Math.round((event.target.valueAsNumber || 0) * 100) })} /> : "0"}</td>
+              <td>{(scheduled && regular > 0) || late > 0 ? <input aria-label={label + " late minutes"}
+                type="number" min="0" max={Math.floor(regular * 3 / 5)} step="1" value={late || ""} placeholder="0"
+                onChange={(event) => {
+                  const minutes = event.target.valueAsNumber || 0;
+                  setEntry(date, scheduled, { lateMinutes: minutes, latePenaltyCents: minutes > 0 ? penalty : 0 });
+                }} /> : <span className="muted">—</span>}</td>
+              <td>{late > 0 ? <input aria-label={label + " late penalty"} type="number" min="0" max="9999999.99"
+                step=".01" value={penalty ? penalty / 100 : ""} placeholder="0.00"
+                onChange={(event) => setEntry(date, scheduled, { latePenaltyCents: Math.round((event.target.valueAsNumber || 0) * 100) })} />
+                : <span className="muted">—</span>}</td>
               <td><input aria-label={label + " overtime hours"} type="number" min="0" max={(2400 - regular) / 100} step=".01" value={overtime / 100}
                 onChange={(event) => setEntry(date, scheduled, { overtimeHours: Math.round((event.target.valueAsNumber || 0) * 100) })} /></td>
             </tr>;

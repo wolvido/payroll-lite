@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createPayroll } from "./payroll";
+import { themes, type Theme } from "./schema";
 import { createUpdateController } from "./desktop-updates";
 
 app.setName("Payroll Lite");
@@ -39,6 +40,7 @@ app.whenReady().then(() => {
   handle("approve", payroll.approve);
   handle("history", payroll.history);
   handle("deleteRun", payroll.deleteRun);
+  handle("savePayslipInfo", payroll.savePayslipInfo);
   handle("version", () => app.getVersion());
   handle("checkUpdate", updates.check);
   handle("updateStatus", updates.get);
@@ -57,10 +59,10 @@ app.whenReady().then(() => {
     return true;
   });
   handle("theme", (value: unknown) => {
-    if (value !== "light" && value !== "dark") throw new Error("Unknown theme.");
+    if (!themes.includes(value as Theme)) throw new Error("Unknown theme.");
     if (process.platform !== "darwin") window?.setTitleBarOverlay({
-      color: value === "light" ? "#fbf9f6" : "#1b1424",
-      symbolColor: value === "light" ? "#32263f" : "#e4d6f5",
+      color: value === "dark" ? "#1b1424" : value === "white-brown" ? "#ffffff" : "#fbf9f6",
+      symbolColor: value === "dark" ? "#e4d6f5" : value === "white-brown" ? "#543522" : "#32263f",
       height: 59,
     });
   });

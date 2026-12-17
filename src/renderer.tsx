@@ -4,13 +4,13 @@ import { AppDialog } from "./app-dialog";
 import { UpdateNotice } from "./update-notice";
 import { AttendancePanel } from "./attendance-panel";
 import { periodDates } from "./attendance";
-import { defaultAttendance, type Employee, type EmployeeInput, type PayrollApi, type PayrollLine, type Period,
+import { defaultAttendance, themes, type Employee, type EmployeeInput, type PayrollApi, type PayrollLine, type Period, type PayslipInfo,
   type Preview, type Run, type Theme, type UpdateStatus } from "./schema";
 import "./style.css";
 
 declare global { interface Window { payroll: PayrollApi } }
 const api = window.payroll;
-const tabs = ["Payroll", "Employees", "History"] as const;
+const tabs = ["Payroll", "Employees", "History", "Settings"] as const;
 type Tab = typeof tabs[number];
 const money = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const date = new Intl.DateTimeFormat("en-PH", { dateStyle: "long", timeZone: "UTC" });
@@ -23,6 +23,13 @@ const monthNow = () => {
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0")].join("-");
 };
 const cutoffName = { first: "15th", second: "30th", monthly: "Monthly" };
+const runName = { first: "First half", second: "Second half", monthly: "Monthly" };
+const themeNames: Record<Theme, string> = { light: "Violet light", dark: "Violet dark", "white-brown": "White & brown" };
+const runKey = (run: Run) => `${run.period.month}/${run.period.cutoff}/${run.approvedAt}/${run.revision}`;
+const workDates = (period: Period) => {
+  const dates = periodDates(period);
+  return `${formatDate(dates[0].date)} – ${formatDate(dates[dates.length - 1].date)}`;
+};
 const scheduleName = { monthly: "Monthly", twiceMonthly: "Twice monthly" };
 const errorText = (error: unknown) => String(error instanceof Error ? error.message : error)
   .replace(/^Error invoking remote method '[^']+': Error: /, "");
@@ -36,32 +43,36 @@ function ThemeIcon({ dark }: { dark: boolean }) {
   </svg>;
 }
 
-function PayTable({ lines, total, onPayslip }: {
-  lines: PayrollLine[]; total: number; onPayslip?: (line: PayrollLine) => void;
-}) {
+function PayTable({ lines, total }: { lines: PayrollLine[]; total: number }) {
   const hasAttendance = lines.some(({ attendance }) => attendance);
+  const hasLate = lines.some(({ attendance }) => attendance?.lateMinutes);
+  const hasPenalty = lines.some(({ attendance }) => attendance?.latePenaltyCents);
   return <div className="table-wrap"><table>
     <thead><tr><th>Employee</th><th className="numeric">Monthly salary</th>
       {hasAttendance && <><th className="numeric">Regular pay</th><th className="numeric">Overtime pay</th></>}
-      <th className="numeric">Pay this run</th>{onPayslip && <th><span className="sr-only">Payslip</span></th>}</tr></thead>
+      {hasLate && <th className="numeric">Late time deduction</th>}
+      {hasPenalty && <th className="numeric">Late penalty</th>}
+      <th className="numeric">Pay this run</th></tr></thead>
     <tbody>{lines.map((line) => <tr key={line.id}>
       <th scope="row">{line.name}</th><td className="numeric">{formatMoney(line.salaryCents)}</td>
       {hasAttendance && <><td className="numeric">{line.attendance ? formatMoney(line.attendance.regularCents) : "—"}</td>
         <td className="numeric">{line.attendance ? formatMoney(line.attendance.overtimeCents) : "—"}</td></>}
+      {hasLate && <td className="numeric">{line.attendance?.lateMinutes
+        ? `${line.attendance.lateMinutes} min · ${formatMoney(-(line.attendance.lateCents ?? 0))}` : "—"}</td>}
+      {hasPenalty && <td className="numeric">{line.attendance?.latePenaltyCents ? formatMoney(-line.attendance.latePenaltyCents) : "—"}</td>}
       <td className="numeric"><strong>{formatMoney(line.amountCents)}</strong></td>
-      {onPayslip && <td className="numeric"><button onClick={() => onPayslip(line)}
-        aria-label={`Payslip for ${line.name}`}>Payslip</button></td>}
     </tr>)}</tbody>
-    <tfoot><tr><th scope="row" colSpan={hasAttendance ? 4 : 2}>Total payroll</th>
-      <td className="numeric">{formatMoney(total)}</td>{onPayslip && <td />}</tr></tfoot>
+    <tfoot><tr><th scope="row" colSpan={(hasAttendance ? 4 : 2) + Number(hasLate) + Number(hasPenalty)}>Total payroll</th>
+      <td className="numeric">{formatMoney(total)}</td></tr></tfoot>
   </table></div>;
 }
 
-function Payslip({ run, line, close }: { run: Run; line: PayrollLine; close: () => void }) {
+function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; close: () => void; onSaved: (run: Run) => void }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const dates = periodDates(run.period);
+  const [editing, setEditing] = useState<PayslipInfo>();
+  const info = run.payslipInfo?.[line.id];
   const pay = line.attendance;
   async function save() {
     setSaving(true);
@@ -71,31 +82,70 @@ function Payslip({ run, line, close }: { run: Run; line: PayrollLine; close: () 
     catch (cause) { setError(errorText(cause)); }
     finally { setSaving(false); }
   }
-  return <AppDialog title="Payslip preview" className="payslip-dialog" onCancel={() => { if (!saving) close(); }}
-    actions={<><button disabled={saving} onClick={close}>Close</button>
-      <button className="primary" disabled={saving} onClick={() => void save()}>Save PDF</button></>}>
+  function cancelEdit() {
+    setEditing(undefined);
+    setError("");
+  }
+  async function saveInfo(event: FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(await api.savePayslipInfo(run.period, run.approvedAt, run.revision, line.id, editing));
+      setEditing(undefined);
+      setMessage("Payslip details saved.");
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setSaving(false); }
+  }
+  return <AppDialog title={editing ? "Edit payslip details" : "Payslip preview"} className="payslip-dialog"
+    onCancel={() => { if (!saving) editing ? cancelEdit() : close(); }}
+    actions={editing ? <><button disabled={saving} onClick={cancelEdit}>Cancel</button>
+      <button key="save-details" className="primary" disabled={saving} form="payslip-details" type="submit">Save details</button></> :
+      <><button disabled={saving} onClick={close}>Close</button>
+        <button key="edit-details" type="button" disabled={saving} onClick={() => {
+          setError(""); setMessage("");
+          setEditing(info ?? { company: "", employeeName: "", jobTitle: "", note: "" });
+        }}>Edit details</button>
+        <button className="primary" disabled={saving} onClick={() => void save()}>Save PDF</button></>}>
+    {editing ? <form id="payslip-details" className="employee-form" onSubmit={saveInfo}>
+      <p className="muted">These details appear on this employee’s payslip. Pay, attendance, and dates come from the approved run.</p>
+      <label>Company name<input maxLength={70} value={editing.company}
+        onChange={(event) => setEditing({ ...editing, company: event.target.value })} placeholder="Payroll Lite" /></label>
+      <label>Printed employee name<input maxLength={120} value={editing.employeeName}
+        onChange={(event) => setEditing({ ...editing, employeeName: event.target.value })} placeholder={line.name} /></label>
+      <label>Job title<input maxLength={70} value={editing.jobTitle}
+        onChange={(event) => setEditing({ ...editing, jobTitle: event.target.value })} /></label>
+      <label>Note<input maxLength={140} value={editing.note}
+        onChange={(event) => setEditing({ ...editing, note: event.target.value })} /></label>
+    </form> :
     <article className="payslip-paper">
       <header className="slip-header">
-        <div><img src="./logo.svg" alt="" width="33" height="33" /><strong>Payroll Lite</strong></div>
+        <div>{!info?.company && <img src="./logo.svg" alt="" width="33" height="33" />}<strong>{info?.company || "Payroll Lite"}</strong></div>
         <h2>Payslip</h2>
       </header>
       <dl className="slip-metadata">
-        <div><dt>Employee</dt><dd className="slip-name">{line.name}</dd><dd>{scheduleName[line.schedule]}</dd></div>
-        <div><dt>Pay period</dt><dd>{formatDate(dates[0].date)} – {formatDate(dates[dates.length - 1].date)}</dd>
+        <div><dt>Employee</dt><dd className="slip-name">{info?.employeeName || line.name}</dd>
+          <dd>{[info?.jobTitle, scheduleName[line.schedule]].filter(Boolean).join(" · ")}</dd></div>
+        <div><dt>Pay period</dt><dd>{workDates(run.period)}</dd>
           <dd>Payday {formatDate(run.payday)}</dd></div>
       </dl>
-      {pay && <dl className="slip-attendance">
+      {pay && <dl className={pay.lateMinutes ? "slip-attendance slip-has-late" : "slip-attendance"}>
         <div><dt>Scheduled hours</dt><dd>{formatHours(pay.scheduledHours)}</dd></div>
-        <div><dt>Regular hours</dt><dd>{formatHours(pay.regularHours)}</dd></div>
+        <div><dt>{pay.lateMinutes ? "Hours before lateness" : "Regular hours"}</dt><dd>{formatHours(pay.regularHours)}</dd></div>
         <div><dt>Overtime hours</dt><dd>{formatHours(pay.overtimeHours)}</dd></div>
+        {Boolean(pay.lateMinutes) && <div><dt>Late minutes</dt><dd>{pay.lateMinutes}</dd></div>}
       </dl>}
       <table className="slip-earnings">
-        <thead><tr><th>Earnings</th><th className="numeric">Amount</th></tr></thead>
+        <thead><tr><th>{pay?.lateMinutes ? "Earnings and deductions" : "Earnings"}</th><th className="numeric">Amount</th></tr></thead>
         <tbody><tr><th scope="row">Regular pay</th><td className="numeric">{formatMoney(pay?.regularCents ?? line.amountCents)}</td></tr>
-          {pay && <tr><th scope="row">Overtime pay</th><td className="numeric">{formatMoney(pay.overtimeCents)}</td></tr>}</tbody>
+          {pay && <tr><th scope="row">Overtime pay</th><td className="numeric">{formatMoney(pay.overtimeCents)}</td></tr>}
+          {Boolean(pay?.lateMinutes) && <tr><th scope="row">Late time deduction</th><td className="numeric">{formatMoney(-(pay?.lateCents || 0))}</td></tr>}
+          {Boolean(pay?.latePenaltyCents) && <tr><th scope="row">Late penalty</th><td className="numeric">{formatMoney(-(pay?.latePenaltyCents || 0))}</td></tr>}</tbody>
         <tfoot><tr><th scope="row">Total pay</th><td className="numeric">{formatMoney(line.amountCents)}</td></tr></tfoot>
       </table>
-    </article>
+      {info?.note && <p className="slip-note">{info.note}</p>}
+    </article>}
     {message && <p className="slip-feedback" role="status">{message}</p>}
     {error && <p className="slip-feedback failure" role="alert">{error}</p>}
   </AppDialog>;
@@ -113,6 +163,8 @@ function App() {
   const [doneIds, setDoneIds] = useState<string[]>([]);
   const [review, setReview] = useState<Preview>();
   const [selected, setSelected] = useState<Run>();
+  const [historyMonth, setHistoryMonth] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
   const [payslip, setPayslip] = useState<{ run: Run; line: PayrollLine }>();
   const [editor, setEditor] = useState<EmployeeInput>();
   const [approved, setApproved] = useState<Run>();
@@ -122,7 +174,10 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState("");
-  const [theme, setTheme] = useState<Theme>(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("theme") as Theme;
+    return themes.includes(saved) ? saved : "light";
+  });
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [updateResult, setUpdateResult] = useState<UpdateStatus | null>(null);
@@ -132,6 +187,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
+    if (theme !== "dark") localStorage.setItem("light-theme", theme);
     void api.theme(theme).catch(() => undefined);
   }, [theme]);
   useEffect(() => {
@@ -233,10 +289,10 @@ function App() {
     setDeleteError("");
     try {
       await api.deleteRun(run.period, run.approvedAt, run.revision);
-      setHistory((current) => current.filter((record) => record !== run));
+      setHistory((current) => current.filter((record) => runKey(record) !== runKey(run)));
       setSelected(undefined);
       setDeleting(undefined);
-      if (approved === run) setApproved(undefined);
+      if (approved && runKey(approved) === runKey(run)) setApproved(undefined);
       if (period.month === run.period.month) {
         setReview(undefined);
         setAttendanceRun(undefined);
@@ -263,8 +319,13 @@ function App() {
   }
 
   const updateBusy = update?.status === "checking" || update?.status === "downloading" || update?.status === "restarting";
-  const toggle = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  const toggle = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
   const payrollStep = approved ? 3 : review ? 2 : attendanceRun ? 1 : 0;
+  const employeeQuery = historySearch.trim().toLocaleLowerCase();
+  const matchesEmployee = (line: PayrollLine) => line.name.toLocaleLowerCase().includes(employeeQuery);
+  const matchingRuns = history.filter((run) => (!historyMonth || run.period.month === historyMonth) &&
+    run.lines.some(matchesEmployee)).sort((a, b) => b.payday.localeCompare(a.payday) || b.approvedAt.localeCompare(a.approvedAt));
+  const activeRun = matchingRuns.find((run) => selected && runKey(run) === runKey(selected)) ?? matchingRuns[0];
   return <div className="app">
     <header className="app-header">
       <div className="brand"><img src="./logo.svg" alt="" width="30" height="30" /><strong>Payroll Lite</strong>
@@ -273,7 +334,8 @@ function App() {
         aria-current={tab === item ? "page" : undefined} disabled={busy} onClick={() => changeTab(item)}>{item}</button>)}</nav>
       <div className="header-actions">
         <button className="theme-button" aria-label={toggle} title={toggle}
-          onClick={() => setTheme(theme === "light" ? "dark" : "light")}><ThemeIcon dark={theme === "light"} /></button>
+              onClick={() => setTheme(theme === "dark"
+                ? (localStorage.getItem("light-theme") === "white-brown" ? "white-brown" : "light") : "dark")}><ThemeIcon dark={theme !== "dark"} /></button>
         <button disabled={updateBusy} onClick={() => void api.checkUpdate().then(setUpdateResult)
           .catch((cause) => setUpdateResult({ status: "error", message: errorText(cause) }))}>Check for updates</button>
       </div>
@@ -301,7 +363,9 @@ function App() {
           {approved ? <section className="panel">
             <div className="panel-heading"><div><h2>Payroll approved</h2><p>{formatDate(approved.payday)} · {employeeCount(approved.lines.length)}</p></div>
               <strong className="total">{formatMoney(approved.totalCents)}</strong></div>
-            <div className="panel-actions"><button onClick={() => { setSelected(approved); changeTab("History"); }}>View in history</button>
+            <div className="panel-actions"><button onClick={() => {
+              setSelected(approved); setHistoryMonth(""); setHistorySearch(""); changeTab("History");
+            }}>View in history</button>
               <button className="primary" onClick={goToPayPeriod}>New payroll</button></div>
           </section> : review ? <section className="panel">
             <div className="panel-heading"><div><h2>Review payroll</h2><p>{formatDate(review.payday)} · {employeeCount(review.lines.length)}</p></div></div>
@@ -341,19 +405,51 @@ function App() {
           </section>
         </>}
         {tab === "History" && <>
-          <div className="page-heading"><div><h1>History</h1><p>Approved payroll runs and their saved amounts.</p></div></div>
+          <div className="page-heading"><div><h1>Payroll history</h1><p>Find an approved run or an employee’s payslip.</p></div></div>
+          {history.length ? <section className="panel" aria-label="Approved payroll runs">
+            <div className="fields history-filters">
+              <label>Pay period month<input type="month" value={historyMonth} onChange={(event) => setHistoryMonth(event.target.value)} /></label>
+              <label>Find employee<input type="search" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Employee name" /></label>
+              {(historyMonth || historySearch) && <button onClick={() => { setHistoryMonth(""); setHistorySearch(""); }}>Clear filters</button>}
+            </div>
+            {activeRun ? <div className="history-layout">
+              <aside className="attendance-employees history-runs" aria-labelledby="history-runs">
+                <h3 id="history-runs">Payroll runs</h3>
+                <ul>{matchingRuns.map((run) => <li key={runKey(run)}>
+                  <button aria-pressed={runKey(run) === runKey(activeRun)} onClick={() => setSelected(run)}>
+                    <span>{formatDate(run.payday)}</span>
+                    <small className="muted">{runName[run.period.cutoff]} · {employeeCount(run.lines.length)}</small>
+                    <small>{formatMoney(run.totalCents)}</small>
+                  </button></li>)}</ul>
+              </aside>
+              <section aria-label="Selected payroll">
+                <div className="panel-heading history-run-heading">
+                  <div><h2>{runName[activeRun.period.cutoff]} payroll</h2><p>{workDates(activeRun.period)}</p>
+                    <p>Payday {formatDate(activeRun.payday)} · {employeeCount(activeRun.lines.length)}</p></div>
+                  <div><span className="muted">Run total</span><br /><strong className="total">{formatMoney(activeRun.totalCents)}</strong></div>
+                </div>
+                <div className="table-wrap"><table className="history-payslips">
+                  <thead><tr><th>Employee</th><th className="numeric">Pay this run</th><th><span className="sr-only">Payslip</span></th></tr></thead>
+                  <tbody>{activeRun.lines.filter(matchesEmployee).map((line) => <tr key={line.id}>
+                    <th scope="row">{line.name}</th><td className="numeric">{formatMoney(line.amountCents)}</td>
+                    <td className="numeric"><button aria-label={`Payslip for ${line.name}`}
+                      onClick={() => setPayslip({ run: activeRun, line })}>Payslip</button></td>
+                  </tr>)}</tbody>
+                </table></div>
+                <div className="panel-actions"><button className="failure"
+                  onClick={() => { setDeleteError(""); setDeleting(activeRun); }}>Delete payroll</button></div>
+              </section>
+            </div> : <p className="empty">No payroll runs match these filters.</p>}
+          </section> : <section className="panel empty"><p>No approved payroll runs yet.</p>
+            <button className="primary" onClick={() => changeTab("Payroll")}>Go to Payroll</button></section>}
+        </>}
+        {tab === "Settings" && <>
+          <div className="page-heading"><h1>Settings</h1></div>
           <section className="panel">
-            {selected ? <>
-              <div className="panel-heading"><div><h2>{formatDate(selected.payday)}</h2><p>{cutoffName[selected.period.cutoff]} payroll</p></div>
-                <div className="workspace-actions"><button onClick={() => setSelected(undefined)}>Back to history</button>
-                  <button className="failure" onClick={() => { setDeleteError(""); setDeleting(selected); }}>Delete payroll</button></div></div>
-              <PayTable lines={selected.lines} total={selected.totalCents} onPayslip={(line) => setPayslip({ run: selected, line })} />
-            </> : history.length ? <div className="table-wrap"><table><thead><tr><th>Payday</th><th>Schedule</th><th>Employees</th>
-              <th className="numeric">Total</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{history.map((run) => <tr key={run.period.month + run.period.cutoff}><th scope="row">{formatDate(run.payday)}</th>
-                <td>{cutoffName[run.period.cutoff]}</td><td>{run.lines.length}</td><td className="numeric">{formatMoney(run.totalCents)}</td>
-                <td className="numeric"><button onClick={() => setSelected(run)}>View</button></td></tr>)}</tbody></table></div> :
-              <p className="empty">No approved payroll runs yet.</p>}
+            <div className="panel-heading"><h2>Appearance</h2></div>
+            <div className="fields"><label>Theme<select aria-label="Theme" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+              {themes.map((option) => <option key={option} value={option}>{themeNames[option]}</option>)}
+            </select></label></div>
           </section>
         </>}
       </div>
@@ -391,7 +487,10 @@ function App() {
       actions={<button className="primary" onClick={() => { localStorage.setItem("version", version); setReleaseNotes(false); }}>Got it</button>}>
       <p>Payroll Lite {version} is installed.</p>
     </AppDialog>}
-    {payslip && <Payslip {...payslip} close={() => setPayslip(undefined)} />}
+    {payslip && <Payslip {...payslip} close={() => setPayslip(undefined)} onSaved={(run) => {
+      setHistory((current) => current.map((record) => runKey(record) === runKey(run) ? run : record));
+      setPayslip({ run, line: payslip.line });
+    }} />}
   </div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

@@ -32,6 +32,9 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await employee("Tess Cruz", "18000", "twiceMonthly");
     await page.getByRole("button", { name: "Switch to dark mode" }).click();
     await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Theme", { exact: true }).selectOption("white-brown");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "white-brown");
     await page.getByRole("button", { name: "Payroll", exact: true }).click();
     await page.getByLabel("Month", { exact: true }).fill("2028-02");
     await page.getByLabel("Pay schedule").selectOption("first");
@@ -58,6 +61,8 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await firstDay.getByLabel(/attendance$/).selectOption("half");
     await secondDay.getByLabel(/regular hours$/).fill("2.5");
     await firstDay.getByLabel(/overtime hours$/).fill("2");
+    await firstDay.getByLabel(/late minutes$/).fill("31");
+    await firstDay.getByLabel(/late penalty$/).fill("25.25");
     assert.match(await mara.innerText(), /To review/);
     assert.match(await tess.innerText(), /Done/);
     await page.getByRole("button", { name: "Mark done", exact: true }).click();
@@ -71,13 +76,18 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     assert.match(await mara.innerText(), /Done/);
     assert.match(await tess.innerText(), /Done/);
     assert.equal(await firstDay.getByLabel(/overtime hours$/).inputValue(), "2");
+    assert.equal(await firstDay.getByLabel(/late minutes$/).inputValue(), "31");
+    assert.equal(await firstDay.getByLabel(/late penalty$/).inputValue(), "25.25");
     await page.getByRole("button", { name: "Review payroll" }).click();
     await page.getByRole("row").filter({ hasText: "Mara Santos" }).waitFor();
     assert.equal(await page.getByRole("row").filter({ hasText: "Rico Reyes" }).count(), 0);
     const regular = Math.round(1000050 * 78.5 / 88);
     const overtime = Math.round(1000050 * 2 * 1.25 / 88);
-    const total = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-      .format((regular + overtime) / 100);
+    const netRegular = Math.round(1000050 * (78.5 - 31 / 60) / 88);
+    const lateCents = regular - netRegular;
+    const number = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const total = number.format((netRegular + overtime - 2525) / 100);
+    assert.match(await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText(), /31 min/);
     assert.ok((await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText()).includes(total));
     await page.getByRole("button", { name: "Approve payroll" }).click();
     await page.getByRole("dialog", { name: "Approve payroll?" }).getByRole("button", { name: "Approve", exact: true }).click();
@@ -104,22 +114,56 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await app.close();
     app = await launch();
     page = await app.firstWindow();
-    await page.getByRole("button", { name: "Switch to light mode" }).waitFor();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    assert.equal(await page.getByLabel("Theme", { exact: true }).inputValue(), "white-brown");
     await page.getByRole("button", { name: "History", exact: true }).click();
-    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByLabel("Pay period month").fill("2028-03");
+    await page.getByText("No payroll runs match these filters.").waitFor();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByLabel("Find employee").fill("Mara");
+    assert.equal(await page.getByRole("button", { name: "Payslip for Tess Cruz" }).count(), 0);
     assert.ok((await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText()).includes(total));
     await page.getByRole("button", { name: "Payslip for Mara Santos" }).click();
     const slip = page.getByRole("dialog", { name: "Payslip preview" });
     await slip.getByText("Mara Santos", { exact: true }).waitFor();
     await slip.getByText("78.5", { exact: true }).waitFor();
+    assert.ok((await slip.getByRole("row", { name: /Late time deduction/ }).innerText()).includes(number.format(lateCents / 100)));
+    assert.ok((await slip.getByRole("row", { name: /Late penalty/ }).innerText()).includes("25.25"));
+    await slip.getByRole("button", { name: "Edit details" }).click();
+    const info = page.getByRole("dialog", { name: "Edit payslip details" });
+    await info.getByLabel("Company name").fill("Hearth Studio");
+    await info.getByLabel("Printed employee name").fill("Mara P. Santos");
+    await info.getByLabel("Job title").fill("Operations coordinator");
+    await info.getByLabel("Note").fill("Keep this copy for your records.");
+    await info.getByRole("button", { name: "Save details" }).click();
+    await slip.getByText("Mara P. Santos", { exact: true }).waitFor();
+    await slip.getByRole("button", { name: "Close" }).click();
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await page.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("button", { name: "Payslip for Mara Santos" }).click();
+    const savedSlip = page.getByRole("dialog", { name: "Payslip preview" });
+    await savedSlip.getByText("Mara P. Santos", { exact: true }).waitFor();
+    await savedSlip.getByText("Hearth Studio", { exact: true }).waitFor();
+    const slipColors = await savedSlip.locator(".slip-header h2").evaluate((heading) => {
+      const colors = [getComputedStyle(heading).color];
+      for (const theme of ["dark", "light"]) {
+        document.documentElement.dataset.theme = theme;
+        colors.push(getComputedStyle(heading).color);
+      }
+      document.documentElement.dataset.theme = "white-brown";
+      return colors;
+    });
+    assert.deepEqual(slipColors, ["rgb(117, 72, 37)", "rgb(205, 186, 255)", "rgb(102, 67, 152)"]);
     const pdf = process.env.PAYROLL_LITE_TEST_PDF || join(profile, "payslip.pdf");
     await app.evaluate(({ dialog }, filename) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename });
     }, pdf);
-    await slip.getByRole("button", { name: "Save PDF" }).click();
-    await slip.getByText("Payslip saved.").waitFor();
+    await savedSlip.getByRole("button", { name: "Save PDF" }).click();
+    await savedSlip.getByText("Payslip saved.").waitFor();
     assert.match((await readFile(pdf)).toString("latin1", 0, 10), /^%PDF-/);
-    await slip.getByRole("button", { name: "Close" }).click();
+    await savedSlip.getByRole("button", { name: "Close" }).click();
 
     const run = await page.evaluate(async () => (await window.payroll.history())[0]);
     await page.getByRole("button", { name: "Delete payroll", exact: true }).click();

@@ -15,6 +15,21 @@
   --danger: light-dark(#a8243b, #ffadb1);
 }
 :root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="white-brown"] {
+  color-scheme: light;
+  color: #30231b;
+  background: #f7f4f0;
+  --surface: #fff;
+  --panel: #fff;
+  --soft: #f5efe9;
+  --line: #dfd3c8;
+  --violet: #754825;
+  --text-muted: #6e5a4c;
+  --control: #faf6f1;
+  --hover: #eee1d4;
+}
+:root[data-theme="white-brown"] main { background: linear-gradient(146deg, #fff, #f3ebe2); }
+:root[data-theme="white-brown"] button.primary:hover:enabled { background: #5b351b; }
 body, h1, h2, p { margin: 0; }
 button, input, select { font: inherit; color: inherit; min-height: 36px; border: 1px solid var(--line); border-radius: 0; }
 button { background: var(--control); cursor: pointer; padding: 5px 12px; font-weight: 600; }
@@ -103,39 +118,76 @@ button.destructive:hover:enabled { background: light-dark(#89192e, #ffcad0); }
 .attendance-employee-heading { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 16px; }
 .attendance-table { max-height: min(42vh, 420px); overflow: auto; }
 .attendance-table thead { position: sticky; top: 0; z-index: 1; }
-.attendance-table input { max-width: 110px; }
+.attendance-table input { width: 82px; }
+.attendance-table th, .attendance-table td { padding-inline: 10px; }
 .attendance-table select { max-width: 170px; }
+.history-filters { grid-template-columns: repeat(2, minmax(140px, 220px)) auto; align-items: end; justify-content: start; }
+.history-layout { display: grid; grid-template-columns: clamp(178px, 26%, 242px) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.history-runs ul { max-height: 52vh; }
+.history-run-heading { flex-wrap: wrap; }
+.history-payslips th[scope="row"] { white-space: normal; overflow-wrap: anywhere; }
 .payslip-dialog { width: min(730px, 100% - 40px); max-height: calc(100% - 44px); background: var(--soft); }
 .payslip-paper {
-  margin-top: 13px; padding: 27px 30px 32px; color: #2d2237; background: #fff;
-  border: 1px solid #e5e2ea; color-scheme: light; aspect-ratio: 210 / 148;
+  --slip-paper: #fff;
+  --slip-ink: #2d2237;
+  --slip-muted: #67586f;
+  --slip-accent: #664398;
+  --slip-line: #e5e2ea;
+  --slip-tint: #f3eff8;
+  margin-top: 13px; padding: 27px 30px 32px; color: var(--slip-ink); background: var(--slip-paper);
+  border: 1px solid var(--slip-line); aspect-ratio: 210 / 148;
 }
-.slip-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #e5e2ea; }
-.slip-header div { display: flex; gap: 10px; align-items: center; }
-.slip-header h2 { color: #664398; font-size: 23px; }
+:root[data-theme="white-brown"] .payslip-paper {
+  --slip-ink: #30231b;
+  --slip-muted: #6e5a4c;
+  --slip-accent: #754825;
+  --slip-line: #dfd3c8;
+  --slip-tint: #f5efe9;
+}
+:root[data-theme="white-brown"] .slip-header img { filter: sepia(1) saturate(1.8); }
+:root[data-theme="dark"] .payslip-paper {
+  --slip-paper: #1b1424;
+  --slip-ink: #eee7f8;
+  --slip-muted: #c4b5d2;
+  --slip-accent: #cdbaff;
+  --slip-line: #493958;
+  --slip-tint: #2c2039;
+}
+.slip-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--slip-line); }
+.slip-header div { display: flex; gap: 10px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.slip-header h2 { color: var(--slip-accent); font-size: 23px; }
 .slip-metadata, .slip-attendance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 18px 0; }
-.slip-metadata dt, .slip-attendance dt { color: #67586f; font-size: 12px; }
+.slip-metadata dt, .slip-attendance dt { color: var(--slip-muted); font-size: 12px; }
 .slip-metadata dd, .slip-attendance dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .slip-metadata .slip-name { font-size: 17px; font-weight: 650; }
-.slip-attendance { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px; background: #f3eff8; border: 1px solid #e5e2ea; }
+.slip-attendance { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px; background: var(--slip-tint); border: 1px solid var(--slip-line); }
+.slip-has-late { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .slip-attendance dd { font-size: 16px; font-weight: 650; }
-.slip-earnings thead { background: #fff; border-bottom: 1px solid #e5e2ea; }
-.slip-earnings thead th { color: #67586f; }
-.slip-earnings tr { border-color: #e5e2ea; }
-.slip-earnings tfoot { border-top: 1px solid #664398; background: #f3eff8; font-size: 17px; }
+.slip-earnings thead { background: var(--slip-paper); border-bottom: 1px solid var(--slip-line); }
+.slip-earnings thead th { color: var(--slip-muted); }
+.slip-earnings tr { border-color: var(--slip-line); }
+.slip-earnings tfoot { border-top: 1px solid var(--slip-accent); background: var(--slip-tint); font-size: 17px; }
 .slip-feedback { margin-top: 6px; }
+.slip-note { margin-top: 10px; overflow-wrap: anywhere; }
 @page { size: A5 landscape; margin: 8mm; background: #fff; }
 @media print {
-  :root, :root[data-theme="dark"], body, .app {
+  :root, :root[data-theme="dark"], :root[data-theme="white-brown"], body, .app {
     color-scheme: only light; height: auto; width: auto; background: #fff; color: #2d2237;
   }
   .app > :not(.payslip-dialog), .payslip-dialog > h2, .payslip-dialog .workspace-actions,
   .payslip-dialog .slip-feedback, .payslip-dialog::backdrop { display: none !important; }
   .payslip-dialog { position: static; margin: 0; padding: 0; border: 0; width: 100%; max-width: none; max-height: none; overflow: visible; background: white; }
-  .payslip-paper { margin: 0; padding: 0; border: 0; aspect-ratio: auto; print-color-adjust: exact; }
-  .slip-header { padding-bottom: 12px; }
-  .slip-metadata, .slip-attendance { margin-block: 13px; }
-  .slip-earnings th, .slip-earnings td { padding-block: 8px; }
+  .payslip-paper { margin: 0; padding: 0; border: 0; aspect-ratio: auto; font-size: 13px; print-color-adjust: exact; }
+  :root[data-theme="dark"] .payslip-paper { padding: 12px; }
+  .slip-header { padding-bottom: 10px; }
+  .slip-metadata, .slip-attendance { margin-block: 10px; }
+  .slip-metadata .slip-name { font-size: 15px; }
+  .slip-earnings th, .slip-earnings td { padding-block: 6px; }
+  .slip-note { font-size: 12px; }
+}
+@media (max-width: 770px) {
+  .app-header .theme-button { display: none; }
+  .brand small { display: none; }
 }
 @media (max-width: 850px) {
   .app-header { gap: 6px; padding-inline-start: 10px; }

@@ -13,13 +13,13 @@ Use the steps at the top of Payroll to go back while preparing a run. Attendance
 
 In **Attendance**, choose an employee from the left panel and select **Mark done** after reviewing their hours. Editing their hours returns them to **To review**. Scheduled dates start as full days. Select half day, partial hours, or absent for exceptions and enter overtime separately. The initial settings are Monday–Friday, eight hours, and a 1.25× overtime multiplier for ordinary workdays. Payroll Lite applies one editable multiplier to the run. Rest days and holidays have separate rates under [Article 87 of the Philippine Labor Code](https://lawphil.net/statutes/presdecs/pd1974/pd_442_1974.html).
 
-The regular rate is the scheduled pay for the run divided by the scheduled hours in that pay period. Regular pay uses recorded regular hours. Overtime pay uses recorded overtime hours and the selected multiplier. The first twice-monthly period covers days 1–15 and the second covers day 16 through month-end. Changes to attendance remain in the open run until approval. Approved hours and amounts are retained in History.
+The regular rate is the scheduled pay for the run divided by the scheduled hours in that pay period. Enter regular hours before subtracting lateness. Enter late minutes and, if applicable, an additional peso penalty for the day. The app deducts pay for the late minutes at the regular rate and shows any extra penalty separately. Overtime uses recorded overtime hours and the selected multiplier. The first twice-monthly period covers days 1–15 and the second covers day 16 through month-end. Changes to attendance remain in the open run until approval. Approved hours and amounts are retained in History.
 
-Open any employee’s **Payslip** from an approved run in History and choose **Save PDF**. The A5 landscape layout includes the employee, pay period, payday, hours, earnings, and total. Runs created before attendance was added can still produce a payslip with the original pay amount. [Stitch design](https://stitch.withgoogle.com/projects/10758404804358745720)
+Filter approved runs in **History** by pay period month or employee name. Select a run and open an employee’s **Payslip**. Use **Edit details** to save the printed company name, employee name, job title, or note for that payslip. Choose **Save PDF** to export the A5 payslip with approved earnings, deductions, and total. Runs created before attendance was added can still produce a payslip with the original pay amount. [Stitch design](https://stitch.withgoogle.com/projects/10758404804358745720)
 
 The app stores payroll locally in SQLite. Approval records the amounts. It does not transfer money or calculate taxes, contributions, or other deductions.
 
-Use the sun or moon in the title bar to switch between light and dark. Payroll Lite remembers the choice on the device.
+Choose violet light, violet dark, or white and brown under **Settings → Appearance**. Payroll Lite remembers the choice on the device and uses it for the payslip preview and new PDF exports.
 
 ## Development
 

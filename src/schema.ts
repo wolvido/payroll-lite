@@ -25,6 +25,8 @@ export const attendanceInput = z.object({
     employeeId: z.uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     regularHours: z.number().int().min(0).max(2400),
     overtimeHours: z.number().int().min(0).max(2400),
+    lateMinutes: z.number().int().min(0).max(1440).optional(),
+    latePenaltyCents: z.number().int().min(0).max(999999999).optional(),
   })).max(31000),
 });
 // Hours and multipliers are stored in hundredths.
@@ -34,14 +36,23 @@ export type AttendanceEntry = Attendance["entries"][number];
 export type AttendancePay = {
   scheduledHours: number; regularHours: number; overtimeHours: number;
   regularCents: number; overtimeCents: number;
+  lateMinutes?: number; lateCents?: number; latePenaltyCents?: number;
 };
 export type PayrollLine = PayLine & { attendance?: AttendancePay };
 export type Preview = {
   period: Period; payday: string; lines: PayrollLine[]; totalCents: number; revision: string;
   attendance?: Attendance;
 };
-export type Run = Preview & { approvedAt: string };
-export type Theme = "light" | "dark";
+export const payslipInfoInput = z.object({
+  company: z.string().trim().max(70),
+  employeeName: z.string().trim().max(120),
+  jobTitle: z.string().trim().max(70),
+  note: z.string().trim().max(140),
+});
+export type PayslipInfo = z.infer<typeof payslipInfoInput>;
+export type Run = Preview & { approvedAt: string; payslipInfo?: Record<string, PayslipInfo> };
+export const themes = ["light", "dark", "white-brown"] as const;
+export type Theme = typeof themes[number];
 export type UpdateStatus =
   | { status: "checking" | "current" | "unpublished" }
   | { status: "available" | "ready" | "restarting"; version: string }
@@ -54,6 +65,7 @@ export interface PayrollApi {
   approve(period: Period, revision: string, attendance?: Attendance): Promise<Run>;
   history(): Promise<Run[]>;
   deleteRun(period: Period, approvedAt: string, revision: string): Promise<void>;
+  savePayslipInfo(period: Period, approvedAt: string, revision: string, employeeId: string, info: PayslipInfo): Promise<Run>;
   version(): Promise<string>;
   theme(theme: Theme): Promise<void>;
   checkUpdate(): Promise<UpdateStatus>;
