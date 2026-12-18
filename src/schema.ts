@@ -43,14 +43,15 @@ export type Preview = {
   period: Period; payday: string; lines: PayrollLine[]; totalCents: number; revision: string;
   attendance?: Attendance;
 };
+export const companyNameInput = z.string().trim().max(70);
 export const payslipInfoInput = z.object({
-  company: z.string().trim().max(70),
+  company: companyNameInput,
   employeeName: z.string().trim().max(120),
   jobTitle: z.string().trim().max(70),
   note: z.string().trim().max(140),
 });
 export type PayslipInfo = z.infer<typeof payslipInfoInput>;
-export type Run = Preview & { approvedAt: string; payslipInfo?: Record<string, PayslipInfo> };
+export type Run = Preview & { approvedAt: string; companyName?: string; payslipInfo?: Record<string, PayslipInfo> };
 export const themes = ["light", "dark", "white-brown"] as const;
 export type Theme = typeof themes[number];
 export type UpdateStatus =
@@ -62,8 +63,10 @@ export interface PayrollApi {
   employees(): Promise<Employee[]>;
   saveEmployee(employee: EmployeeInput): Promise<Employee[]>;
   preview(period: Period, attendance?: Attendance): Promise<Preview>;
-  approve(period: Period, revision: string, attendance?: Attendance): Promise<Run>;
+  approve(period: Period, revision: string, attendance?: Attendance, payslipInfo?: Run["payslipInfo"]): Promise<Run>;
   history(): Promise<Run[]>;
+  companyName(): Promise<string>;
+  saveCompanyName(name: string): Promise<string>;
   deleteRun(period: Period, approvedAt: string, revision: string): Promise<void>;
   savePayslipInfo(period: Period, approvedAt: string, revision: string, employeeId: string, info: PayslipInfo): Promise<Run>;
   version(): Promise<string>;

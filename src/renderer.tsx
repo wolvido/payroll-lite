@@ -52,7 +52,7 @@ function ThemeIcon({ dark }: { dark: boolean }) {
   </svg>;
 }
 
-function PayTable({ lines, total }: { lines: PayrollLine[]; total: number }) {
+function PayTable({ lines, total, onEdit }: { lines: PayrollLine[]; total: number; onEdit: (line: PayrollLine) => void }) {
   const hasAttendance = lines.some(({ attendance }) => attendance);
   const hasLate = lines.some(({ attendance }) => attendance?.lateMinutes);
   const hasPenalty = lines.some(({ attendance }) => attendance?.latePenaltyCents);
@@ -61,7 +61,7 @@ function PayTable({ lines, total }: { lines: PayrollLine[]; total: number }) {
       {hasAttendance && <><th className="numeric">Regular pay</th><th className="numeric">Overtime pay</th></>}
       {hasLate && <th className="numeric">Late time deduction</th>}
       {hasPenalty && <th className="numeric">Late penalty</th>}
-      <th className="numeric">Pay this run</th></tr></thead>
+      <th className="numeric">Pay this run</th><th scope="col">Payslip</th></tr></thead>
     <tbody>{lines.map((line) => <tr key={line.id}>
       <th scope="row">{line.name}</th><td className="numeric">{formatMoney(line.salaryCents)}</td>
       {hasAttendance && <><td className="numeric">{line.attendance ? formatMoney(line.attendance.regularCents) : "—"}</td>
@@ -70,18 +70,26 @@ function PayTable({ lines, total }: { lines: PayrollLine[]; total: number }) {
         ? `${line.attendance.lateMinutes} min · ${formatMoney(-(line.attendance.lateCents ?? 0))}` : "—"}</td>}
       {hasPenalty && <td className="numeric">{line.attendance?.latePenaltyCents ? formatMoney(-line.attendance.latePenaltyCents) : "—"}</td>}
       <td className="numeric"><strong>{formatMoney(line.amountCents)}</strong></td>
+      <td><button aria-label={`Edit payslip details for ${line.name}`} onClick={() => onEdit(line)}>Edit details</button></td>
     </tr>)}</tbody>
     <tfoot><tr><th scope="row" colSpan={(hasAttendance ? 4 : 2) + Number(hasLate) + Number(hasPenalty)}>Total payroll</th>
-      <td className="numeric">{formatMoney(total)}</td></tr></tfoot>
+      <td className="numeric">{formatMoney(total)}</td><td /></tr></tfoot>
   </table></div>;
 }
 
-function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; close: () => void; onSaved: (run: Run) => void }) {
+type PayslipRun = Preview & Pick<Run, "companyName" | "payslipInfo">;
+const blankPayslipInfo: PayslipInfo = { company: "", employeeName: "", jobTitle: "", note: "" };
+
+function Payslip({ run, line, close, saveDetails, draft = false }: {
+  run: PayslipRun; line: PayrollLine; close: () => void;
+  saveDetails: (info: PayslipInfo) => Promise<void>; draft?: boolean;
+}) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<PayslipInfo>();
   const info = run.payslipInfo?.[line.id];
+  const [editing, setEditing] = useState<PayslipInfo | undefined>(() => draft ? info ?? blankPayslipInfo : undefined);
+  const company = info?.company || run.companyName;
   const pay = line.attendance;
   async function save() {
     setSaving(true);
@@ -92,6 +100,7 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
     finally { setSaving(false); }
   }
   function cancelEdit() {
+    if (draft) { close(); return; }
     setEditing(undefined);
     setError("");
   }
@@ -101,7 +110,8 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
     setSaving(true);
     setError("");
     try {
-      onSaved(await api.savePayslipInfo(run.period, run.approvedAt, run.revision, line.id, editing));
+      await saveDetails(editing);
+      if (draft) { close(); return; }
       setEditing(undefined);
       setMessage("Payslip details saved.");
     } catch (cause) { setError(errorText(cause)); }
@@ -114,13 +124,14 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
       <><button disabled={saving} onClick={close}>Close</button>
         <button key="edit-details" type="button" disabled={saving} onClick={() => {
           setError(""); setMessage("");
-          setEditing(info ?? { company: "", employeeName: "", jobTitle: "", note: "" });
+          setEditing(info ?? blankPayslipInfo);
         }}>Edit details</button>
         <button className="primary" disabled={saving} onClick={() => void save()}>Save PDF</button></>}>
     {editing ? <form id="payslip-details" className="employee-form" onSubmit={saveInfo}>
-      <p className="muted">These details appear on this employee’s payslip. Pay, attendance, and dates come from the approved run.</p>
+      <p className="muted">{draft ? "These details will appear on the payslip after approval." :
+        "These details appear on this employee’s payslip. Pay, attendance, and dates come from the approved run."}</p>
       <label>Company name<input maxLength={70} value={editing.company}
-        onChange={(event) => setEditing({ ...editing, company: event.target.value })} placeholder="Payroll Lite" /></label>
+        onChange={(event) => setEditing({ ...editing, company: event.target.value })} placeholder={run.companyName || "Payroll Lite"} /></label>
       <label>Printed employee name<input maxLength={120} value={editing.employeeName}
         onChange={(event) => setEditing({ ...editing, employeeName: event.target.value })} placeholder={line.name} /></label>
       <label>Job title<input maxLength={70} value={editing.jobTitle}
@@ -130,7 +141,7 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
     </form> :
     <article className="payslip-paper">
       <header className="slip-header">
-        <div>{!info?.company && <PayrollLogo size={33} />}<strong>{info?.company || "Payroll Lite"}</strong></div>
+        <div>{!company && <PayrollLogo size={33} />}<strong>{company || "Payroll Lite"}</strong></div>
         <h2>Payslip</h2>
       </header>
       <dl className="slip-metadata">
@@ -160,6 +171,43 @@ function Payslip({ run, line, close, onSaved }: { run: Run; line: PayrollLine; c
   </AppDialog>;
 }
 
+function CompanySettings() {
+  const [name, setName] = useState("");
+  const [saved, setSaved] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    void api.companyName().then((company) => { setName(company); setSaved(company); })
+      .catch((cause) => setError(errorText(cause)));
+  }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const company = await api.saveCompanyName(name);
+      setName(company);
+      setSaved(company);
+      setMessage("Company name saved.");
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setSaving(false); }
+  }
+
+  return <form className="panel" onSubmit={save}>
+    <div className="panel-heading"><div><h2>Company</h2><p>This name prints on payslips for newly approved payrolls.</p></div></div>
+    <div className="fields"><label>Company name<input maxLength={70} value={name} placeholder="Payroll Lite"
+      disabled={saving || saved === undefined} onChange={(event) => { setName(event.target.value); setMessage(""); }} /></label></div>
+    <div className="panel-actions">
+      {message && <p role="status">{message}</p>}
+      {error && <p className="failure" role="alert">{error}</p>}
+      <button className="primary" disabled={saving || saved === undefined || saved === name.trim()}>Save company name</button>
+    </div>
+  </form>;
+}
+
 function App() {
   const [tab, setTab] = useState<Tab>("Payroll");
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -175,6 +223,9 @@ function App() {
   const [historyMonth, setHistoryMonth] = useState("");
   const [historySearch, setHistorySearch] = useState("");
   const [payslip, setPayslip] = useState<{ run: Run; line: PayrollLine }>();
+  const [draftPayslip, setDraftPayslip] = useState<PayrollLine>();
+  const [draftPayslipInfo, setDraftPayslipInfo] = useState<NonNullable<Run["payslipInfo"]>>({});
+  const [reviewCompany, setReviewCompany] = useState("");
   const [editor, setEditor] = useState<EmployeeInput>();
   const [approved, setApproved] = useState<Run>();
   const [confirming, setConfirming] = useState(false);
@@ -252,6 +303,7 @@ function App() {
     finally { setBusy(false); }
   }
   function resetAttendance() {
+    setDraftPayslipInfo({});
     setAttendance(defaultAttendance);
     setAttendanceNotice("");
     setAttendanceEmployee(undefined);
@@ -273,7 +325,11 @@ function App() {
     event.preventDefault();
     setBusy(true);
     setError("");
-    try { setReview(await api.preview(period, attendance)); }
+    try {
+      const [preview, company] = await Promise.all([api.preview(period, attendance), api.companyName()]);
+      setReviewCompany(company);
+      setReview(preview);
+    }
     catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   }
@@ -282,7 +338,7 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const run = await api.approve(preview.period, preview.revision, preview.attendance);
+      const run = await api.approve(preview.period, preview.revision, preview.attendance, draftPayslipInfo);
       setHistory((current) => [run, ...current]);
       setApproved(run);
       setReview(undefined);
@@ -378,7 +434,7 @@ function App() {
               <button className="primary" onClick={goToPayPeriod}>New payroll</button></div>
           </section> : review ? <section className="panel">
             <div className="panel-heading"><div><h2>Review payroll</h2><p>{formatDate(review.payday)} · {employeeCount(review.lines.length)}</p></div></div>
-            {review.lines.length ? <PayTable lines={review.lines} total={review.totalCents} /> :
+            {review.lines.length ? <PayTable lines={review.lines} total={review.totalCents} onEdit={setDraftPayslip} /> :
               <p className="empty">No employees are assigned to this payroll.</p>}
             <div className="panel-actions"><button disabled={busy} onClick={goToAttendance}>Back</button>
               <button className="primary" disabled={busy || !review.lines.length} onClick={() => setConfirming(true)}>Approve payroll</button></div>
@@ -454,6 +510,7 @@ function App() {
         </>}
         {tab === "Settings" && <>
           <div className="page-heading"><h1>Settings</h1></div>
+          <CompanySettings />
           <section className="panel">
             <div className="panel-heading"><h2>Appearance</h2></div>
             <div className="fields"><label>Theme<select aria-label="Theme" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
@@ -496,7 +553,13 @@ function App() {
       actions={<button className="primary" onClick={() => { localStorage.setItem("version", version); setReleaseNotes(false); }}>Got it</button>}>
       <p>Payroll Lite {version} is installed.</p>
     </AppDialog>}
-    {payslip && <Payslip {...payslip} close={() => setPayslip(undefined)} onSaved={(run) => {
+    {review && draftPayslip && <Payslip draft line={draftPayslip}
+      run={{ ...review, companyName: reviewCompany, payslipInfo: draftPayslipInfo }}
+      close={() => setDraftPayslip(undefined)}
+      saveDetails={async (info) => setDraftPayslipInfo((current) => ({ ...current, [draftPayslip.id]: info }))} />}
+    {payslip && <Payslip {...payslip} close={() => setPayslip(undefined)} saveDetails={async (info) => {
+      const { run: original, line } = payslip;
+      const run = await api.savePayslipInfo(original.period, original.approvedAt, original.revision, line.id, info);
       setHistory((current) => current.map((record) => runKey(record) === runKey(run) ? run : record));
       setPayslip({ run, line: payslip.line });
     }} />}

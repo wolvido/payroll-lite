@@ -89,9 +89,19 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     const total = number.format((netRegular + overtime - 2525) / 100);
     assert.match(await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText(), /31 min/);
     assert.ok((await page.getByRole("row").filter({ hasText: "Mara Santos" }).innerText()).includes(total));
+    await page.getByRole("button", { name: "Edit payslip details for Mara Santos" }).click();
+    const draftDetails = page.getByRole("dialog", { name: "Edit payslip details" });
+    await draftDetails.getByLabel("Job title").fill("Payroll coordinator");
+    await draftDetails.getByRole("button", { name: "Save details" }).click();
+    await draftDetails.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Approve payroll" }).click();
     await page.getByRole("dialog", { name: "Approve payroll?" }).getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByRole("heading", { name: "Payroll approved" }).waitFor();
+
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Company name", { exact: true }).fill("River Studio");
+    await page.getByRole("button", { name: "Save company name" }).click();
+    await page.getByText("Company name saved.").waitFor();
 
     await page.getByRole("button", { name: "Employees", exact: true }).click();
     await page.getByRole("button", { name: "Edit Mara Santos" }).click();
@@ -116,6 +126,8 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     page = await app.firstWindow();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     assert.equal(await page.getByLabel("Theme", { exact: true }).inputValue(), "white-brown");
+    await page.getByRole("button", { name: "Save company name" }).waitFor();
+    assert.equal(await page.evaluate(() => window.payroll.companyName()), "River Studio");
     await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByLabel("Pay period month").fill("2028-03");
     await page.getByText("No payroll runs match these filters.").waitFor();
@@ -126,6 +138,7 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
     await page.getByRole("button", { name: "Payslip for Mara Santos" }).click();
     const slip = page.getByRole("dialog", { name: "Payslip preview" });
     await slip.getByText("Mara Santos", { exact: true }).waitFor();
+    await slip.getByText(/Payroll coordinator/).waitFor();
     const defaultBrand = await slip.locator(".payslip-paper").evaluate((paper) =>
       [".payroll-logo", ".slip-header h2", ".slip-attendance", ".slip-earnings tfoot"].map((selector, index) => {
         const style = getComputedStyle(paper.querySelector(selector));
@@ -188,6 +201,7 @@ test("Employee setup, payroll attendance, approved payslip PDFs, themes, and upd
       /changed or was already deleted/);
     const replacements = await page.evaluate(() => window.payroll.history());
     assert.deepEqual(replacements.map(({ revision }) => revision), [reopened.revision]);
+    assert.equal(replacements[0].companyName, "River Studio");
 
     await app.evaluate(({ app }) => {
       const tag = "v" + app.getVersion();

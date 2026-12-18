@@ -39,6 +39,8 @@ app.whenReady().then(() => {
   handle("preview", payroll.preview);
   handle("approve", payroll.approve);
   handle("history", payroll.history);
+  handle("companyName", payroll.companyName);
+  handle("saveCompanyName", payroll.saveCompanyName);
   handle("deleteRun", payroll.deleteRun);
   handle("savePayslipInfo", payroll.savePayslipInfo);
   handle("version", () => app.getVersion());

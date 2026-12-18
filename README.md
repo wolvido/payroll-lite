@@ -21,6 +21,8 @@ The app stores payroll locally in SQLite. Approval records the amounts. It does 
 
 Choose violet light, violet dark, or white and brown under **Settings → Appearance**. Payroll Lite remembers the choice on the device and uses it for the payslip preview and new PDF exports.
 
+Set the default company name under **Settings → Company**. Payroll Lite saves that name with each new approval. Use **Edit details** on an employee’s row in Payroll Review to prepare their payslip details before approval, or open the approved payslip in History to edit them later.
+
 ## Development
 
 Use Node.js 24 or newer on Windows.

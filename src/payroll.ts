@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { attendanceInput, defaultAttendance, employeeInput, payslipInfoInput, periodInput,
+import { attendanceInput, companyNameInput, defaultAttendance, employeeInput, payslipInfoInput, periodInput,
   type Employee, type PayLine, type PayrollLine, type Run } from "./schema";
 import { calculateAttendancePay, periodDates } from "./attendance";
 
@@ -14,8 +14,15 @@ export function createPayroll(db: DatabaseSync) {
       month TEXT NOT NULL, cutoff TEXT NOT NULL, snapshot TEXT NOT NULL,
       PRIMARY KEY(month, cutoff)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   `);
   const employees = () => db.prepare("SELECT * FROM employees ORDER BY name COLLATE NOCASE, id").all() as Employee[];
+  const companyName = () => String(db.prepare("SELECT value FROM settings WHERE key = 'companyName'").get()?.value ?? "");
+  function saveCompanyName(input: unknown) {
+    const name = companyNameInput.parse(input);
+    db.prepare("INSERT INTO settings VALUES ('companyName', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(name);
+    return name;
+  }
   const history = () => db.prepare("SELECT snapshot FROM pay_runs ORDER BY month DESC, cutoff DESC").all()
     .map(({ snapshot }) => JSON.parse(String(snapshot)) as Run)
     .sort((a, b) => b.payday.localeCompare(a.payday, "en") || b.approvedAt.localeCompare(a.approvedAt, "en"));
@@ -98,13 +105,18 @@ export function createPayroll(db: DatabaseSync) {
     return { period, payday, lines, totalCents, revision, attendance };
   }
 
-  function approve(input: unknown, revision: unknown, attendance?: unknown): Run {
+  function approve(input: unknown, revision: unknown, attendance?: unknown, payslipInfo?: unknown): Run {
     db.exec("BEGIN IMMEDIATE");
     try {
       const run = preview(input, attendance);
       if (!run.lines.length) throw new Error("There are no employees on this pay schedule.");
       if (run.revision !== revision) throw new Error("Employee pay details changed. Review payroll again.");
-      const snapshot: Run = { ...run, approvedAt: new Date().toISOString() };
+      const snapshot: Run = { ...run, approvedAt: new Date().toISOString(), companyName: companyName() };
+      if (payslipInfo && typeof payslipInfo === "object") {
+        const details = Object.fromEntries(run.lines.flatMap(({ id }) =>
+          Object.hasOwn(payslipInfo, id) ? [[id, payslipInfoInput.parse((payslipInfo as Record<string, unknown>)[id])]] : []));
+        if (Object.keys(details).length) snapshot.payslipInfo = details;
+      }
       db.prepare("INSERT INTO pay_runs VALUES (?, ?, ?)").run(run.period.month, run.period.cutoff, JSON.stringify(snapshot));
       db.exec("COMMIT");
       return snapshot;
@@ -138,5 +150,5 @@ export function createPayroll(db: DatabaseSync) {
     if (!result.changes) throw new Error("This payslip changed. Reopen it before saving.");
     return updated;
   }
-  return { employees, saveEmployee, preview, approve, history, deleteRun, savePayslipInfo };
+  return { employees, saveEmployee, preview, approve, history, deleteRun, savePayslipInfo, companyName, saveCompanyName };
 }
